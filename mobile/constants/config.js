@@ -1,29 +1,16 @@
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 
+export const PRODUCTION_API_URL = 'https://react-native-project-1-l7gs.onrender.com/api';
+
 const getLocalHost = () => {
-  // If user sets EXPO_PUBLIC_API_URL via .env
+  // If explicitly configured via environment variable
   if (process.env.EXPO_PUBLIC_API_URL) {
     return process.env.EXPO_PUBLIC_API_URL;
   }
 
-  // Auto-detect debugger host / expo host if running on Expo Go / dev client
-  const debuggerHost = Constants.expoConfig?.hostUri || Constants.manifest2?.extra?.expoClient?.hostUri;
-  if (debuggerHost) {
-    const ip = debuggerHost.split(':')[0];
-    if (ip && ip !== 'localhost' && ip !== '127.0.0.1') {
-      return `http://${ip}:5000/api`;
-    }
-  }
-
-  // Fallback depending on platform
-  if (Platform.OS === 'android') {
-    // 192.168.1.4 is the reachable LAN IP on local Wi-Fi for physical phones
-    // 10.0.2.2 is Android emulator's loopback to host
-    return 'http://192.168.1.4:5000/api';
-  }
-
-  return 'http://localhost:5000/api';
+  // Default to deployed production backend on Render
+  return PRODUCTION_API_URL;
 };
 
 export const API_BASE_URL = getLocalHost();
