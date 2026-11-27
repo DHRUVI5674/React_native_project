@@ -1,19 +1,20 @@
 export const COLORS = {
   // Brand colors
-  primary: '#166534', // Deep green
-  primaryLight: '#22C55E', // Vibrant secondary green
+  primary: '#15803D', // Emerald Primary
+  primaryDark: '#14532D', // Deep Forest Green
+  primaryLight: '#22C55E', // Vibrant Green
   primarySoft: '#DCFCE7', // Light green tint
   primaryHover: '#14532D',
 
   // Backgrounds
-  background: '#F8FAF5', // Warm off-white
+  background: '#F8FAFC', // Slate background
   surface: '#FFFFFF', // Clean white
-  surfaceAlt: '#F1F5E9',
+  surfaceAlt: '#F1F5F9', // Subtle card alt
 
   // Typography
-  textPrimary: '#17251B', // Deep forest/charcoal
-  textSecondary: '#647067', // Muted slate green
-  textMuted: '#9CA3AF',
+  textPrimary: '#172033', // Deep slate navy
+  textSecondary: '#64748B', // Muted slate
+  textMuted: '#94A3B8',
   textLight: '#FFFFFF',
 
   // Borders & Dividers
@@ -22,11 +23,12 @@ export const COLORS = {
   borderGreen: '#BBF7D0',
 
   // Status & Accents
-  success: '#16A34A',
+  success: '#15803D',
   successBg: '#DCFCE7',
-  warning: '#D97706',
+  warning: '#F59E0B',
   warningBg: '#FEF3C7',
   danger: '#DC2626',
+  error: '#DC2626',
   dangerBg: '#FEE2E2',
   info: '#2563EB',
   infoBg: '#DBEAFE',

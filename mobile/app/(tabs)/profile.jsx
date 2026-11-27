@@ -32,8 +32,32 @@ import { APP_INFO } from '../../constants/config';
 import Header from '../../components/Header';
 import Button from '../../components/Button';
 import Input from '../../components/Input';
+import DonorProfileView from '../../components/DonorProfileView';
+import NgoProfileView from '../../components/NgoProfileView';
+import VolunteerProfileView from '../../components/VolunteerProfileView';
 
 export default function ProfileScreen() {
+  const { user } = useAuth();
+
+  // Premium Donor Business Profile Experience
+  if (user?.role === 'donor') {
+    return <DonorProfileView />;
+  }
+
+  // Premium NGO Profile Experience
+  if (user?.role === 'recipient') {
+    return <NgoProfileView />;
+  }
+
+  // Premium Volunteer Profile Experience
+  if (user?.role === 'volunteer') {
+    return <VolunteerProfileView />;
+  }
+
+  return <DefaultProfileView />;
+}
+
+function DefaultProfileView() {
   const router = useRouter();
   const { user, logout, refreshUser } = useAuth();
 

@@ -219,23 +219,27 @@ const updateRequestStatus = async (req, res, next) => {
       });
       await donation.save();
 
-      // Automatically generate Delivery Task for volunteers
-      await Task.create({
-        donation: donation._id,
-        request: request._id,
-        pickupAddress: donation.pickupAddress,
-        deliveryAddress: request.deliveryAddress || request.recipient.address || 'Address provided at pickup',
-        status: 'ASSIGNED',
-        notes: `Pickup from ${donation.donor.name} -> Deliver to ${request.recipient.name}. ${donorNotes || ''}`,
-        donorContact: {
-          name: donation.donor.name,
-          phone: donation.donor.phone,
-        },
-        recipientContact: {
-          name: request.recipient.name,
-          phone: request.recipient.phone,
-        },
-      });
+      // Idempotency: only create Task if one does not already exist for this request
+      const existingTask = await Task.findOne({ request: request._id });
+      if (!existingTask) {
+        await Task.create({
+          donation: donation._id,
+          request: request._id,
+          pickupAddress: donation.pickupAddress,
+          pickupCoordinates: donation.location?.coordinates || null,
+          deliveryAddress: request.deliveryAddress || request.recipient.address || 'Address provided at pickup',
+          status: 'ASSIGNED',
+          notes: `Pickup from ${donation.donor.name} -> Deliver to ${request.recipient.name}. ${donorNotes || ''}`,
+          donorContact: {
+            name: donation.donor.name,
+            phone: donation.donor.phone,
+          },
+          recipientContact: {
+            name: request.recipient.name,
+            phone: request.recipient.phone,
+          },
+        });
+      }
 
       // Notify Recipient
       await createNotification({

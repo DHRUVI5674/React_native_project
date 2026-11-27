@@ -19,8 +19,29 @@ import Header from '../../components/Header';
 import RequestCard from '../../components/RequestCard';
 import TaskCard from '../../components/TaskCard';
 import EmptyState from '../../components/EmptyState';
+import DonorIncomingRequestsView from '../../components/DonorIncomingRequestsView';
+import NgoRequestsView from '../../components/NgoRequestsView';
+import VolunteerMyTasksView from '../../components/VolunteerMyTasksView';
 
 export default function ActivityScreen() {
+  const { user } = useAuth();
+
+  if (user?.role === 'donor') {
+    return <DonorIncomingRequestsView />;
+  }
+
+  if (user?.role === 'recipient') {
+    return <NgoRequestsView />;
+  }
+
+  if (user?.role === 'volunteer') {
+    return <VolunteerMyTasksView />;
+  }
+
+  return <DefaultActivityView />;
+}
+
+function DefaultActivityView() {
   const router = useRouter();
   const { user } = useAuth();
 

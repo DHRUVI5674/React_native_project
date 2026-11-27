@@ -34,6 +34,9 @@ import StatCard from '../../components/StatCard';
 import DonationCard from '../../components/DonationCard';
 import Button from '../../components/Button';
 import EmptyState from '../../components/EmptyState';
+import DonorHomeDashboard from '../../components/DonorHomeDashboard';
+import NgoHomeDashboard from '../../components/NgoHomeDashboard';
+import VolunteerHomeDashboard from '../../components/VolunteerHomeDashboard';
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -127,6 +130,29 @@ export default function HomeScreen() {
     );
   }
 
+  // Premium Donor Dashboard Experience
+  if (user?.role === 'donor') {
+    return (
+      <DonorHomeDashboard
+        user={user}
+        donorData={donorData}
+        unreadCount={unreadCount}
+        refreshing={refreshing}
+        onRefresh={onRefresh}
+      />
+    );
+  }
+
+  // Premium NGO Recipient Dashboard Experience
+  if (user?.role === 'recipient') {
+    return <NgoHomeDashboard />;
+  }
+
+  // Premium Volunteer Dashboard Experience
+  if (user?.role === 'volunteer') {
+    return <VolunteerHomeDashboard />;
+  }
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <Header unreadCount={unreadCount} />
@@ -134,89 +160,6 @@ export default function HomeScreen() {
         contentContainerStyle={styles.scrollContent}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />}
       >
-        {/* ============================================================== */}
-        {/* DONOR DASHBOARD */}
-        {/* ============================================================== */}
-        {user?.role === 'donor' && (
-          <View>
-            {/* CTA Banner */}
-            <View style={styles.ctaBanner}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.ctaTitle}>Got Surplus Edible Food?</Text>
-                <Text style={styles.ctaSubtitle}>
-                  Post your fresh meals and help feed someone in need today.
-                </Text>
-              </View>
-              <Button
-                title="Donate"
-                icon={PlusCircle}
-                variant="primary"
-                size="sm"
-                onPress={() => router.push('/donation/create')}
-              />
-            </View>
-
-            {/* Donor Metrics */}
-            <View style={styles.statsGrid}>
-              <StatCard
-                title="Total Donated"
-                value={donorData.donations.length}
-                subtitle="Food items"
-                icon={Utensils}
-                color={COLORS.primary}
-                bgColor={COLORS.primarySoft}
-              />
-              <StatCard
-                title="Active Posts"
-                value={donorData.donations.filter((d) => d.status === 'AVAILABLE').length}
-                subtitle="Available now"
-                icon={Clock}
-                color={COLORS.info}
-                bgColor={COLORS.infoBg}
-              />
-              <StatCard
-                title="Pending Requests"
-                value={donorData.pendingRequestsCount}
-                subtitle="Needs approval"
-                icon={AlertCircle}
-                color={COLORS.warning}
-                bgColor={COLORS.warningBg}
-              />
-              <StatCard
-                title="People Fed"
-                value={donorData.donations
-                  .filter((d) => d.status === 'DELIVERED')
-                  .reduce((acc, curr) => acc + (curr.peopleServed || 0), 0)}
-                subtitle="Estimated smiles"
-                icon={Users}
-                color={COLORS.success}
-                bgColor={COLORS.successBg}
-              />
-            </View>
-
-            {/* Recent Donations Header */}
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>My Recent Donations</Text>
-              <TouchableOpacity onPress={() => router.push('/(tabs)/donations')}>
-                <Text style={styles.seeAllText}>Manage All</Text>
-              </TouchableOpacity>
-            </View>
-
-            {donorData.donations.length === 0 ? (
-              <EmptyState
-                title="No donations posted yet"
-                description="Share surplus prepared food or pantry staples with local shelters."
-                actionTitle="Create First Donation"
-                onAction={() => router.push('/donation/create')}
-              />
-            ) : (
-              donorData.donations.slice(0, 4).map((item) => (
-                <DonationCard key={item._id} donation={item} />
-              ))
-            )}
-          </View>
-        )}
-
         {/* ============================================================== */}
         {/* RECIPIENT DASHBOARD */}
         {/* ============================================================== */}

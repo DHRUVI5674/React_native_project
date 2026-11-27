@@ -7,12 +7,15 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   StatusBar,
+  Dimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { ArrowRight } from 'lucide-react-native';
 import { useAuth } from '../context/AuthContext';
 import { SPACING, RADIUS, SHADOWS } from '../constants/theme';
+
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 export default function DefaultHomeScreen() {
   const { user, isAuthenticated, isLoading, logout } = useAuth();
@@ -52,19 +55,17 @@ export default function DefaultHomeScreen() {
 
   return (
     <View style={styles.rootContainer}>
-      <StatusBar barStyle="light-content" backgroundColor="#072B15" />
+      <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
 
-      {/* Whole page display of the given brand image */}
-      <View style={styles.imageContainer}>
-        <Image
-          source={require('../assets/bhojanseva-logo.png')}
-          style={styles.fullPageImage}
-          resizeMode="contain"
-        />
-      </View>
+      {/* Full-page background image covering the entire screen */}
+      <Image
+        source={require('../assets/bhojanseva-logo.png')}
+        style={styles.fullPageImage}
+        resizeMode="cover"
+      />
 
-      {/* Bottom section with Get Started button */}
-      <SafeAreaView edges={['bottom']} style={styles.bottomSection}>
+      {/* Bottom overlay section with Get Started button */}
+      <SafeAreaView edges={['bottom']} style={styles.bottomOverlay}>
         <TouchableOpacity
           style={styles.getStartedButton}
           onPress={handleGetStarted}
@@ -108,7 +109,6 @@ const styles = StyleSheet.create({
   rootContainer: {
     flex: 1,
     backgroundColor: '#072B15',
-    justifyContent: 'space-between',
   },
   loadingContainer: {
     flex: 1,
@@ -118,8 +118,8 @@ const styles = StyleSheet.create({
     padding: SPACING.xl,
   },
   loadingLogo: {
-    width: 220,
-    height: 220,
+    width: 200,
+    height: 200,
   },
   loadingText: {
     color: '#D1FAE5',
@@ -127,30 +127,25 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: SPACING.md,
   },
-  imageContainer: {
-    flex: 1,
-    width: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: SPACING.md,
-    paddingTop: SPACING.xl,
-  },
   fullPageImage: {
-    width: '100%',
-    height: '100%',
-    maxHeight: 520,
+    ...StyleSheet.absoluteFillObject,
+    width: SCREEN_WIDTH,
+    height: SCREEN_HEIGHT,
   },
-  bottomSection: {
+  bottomOverlay: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
     paddingHorizontal: SPACING.xl,
-    paddingTop: SPACING.md,
+    paddingTop: SPACING.lg,
     paddingBottom: SPACING.xl,
-    backgroundColor: '#072B15',
   },
   getStartedButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#22C55E',
+    backgroundColor: '#FFFFFF',
     paddingVertical: 18,
     borderRadius: RADIUS.xl,
     ...SHADOWS.md,
@@ -169,12 +164,12 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.xs,
   },
   authDot: {
-    color: 'rgba(255, 255, 255, 0.4)',
+    color: 'rgba(255, 255, 255, 0.6)',
     marginHorizontal: SPACING.md,
     fontSize: 16,
   },
   authLinkText: {
-    color: '#4ADE80',
+    color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '700',
   },
@@ -184,7 +179,7 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.xs,
   },
   switchAccountText: {
-    color: 'rgba(255, 255, 255, 0.7)',
+    color: 'rgba(255, 255, 255, 0.85)',
     fontSize: 13,
     fontWeight: '600',
   },

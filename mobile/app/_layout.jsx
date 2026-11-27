@@ -49,10 +49,25 @@ export default function RootLayout() {
           <Stack.Screen
             name="task/[id]"
             options={{
-              headerShown: true,
-              title: 'Delivery Task',
-              headerTintColor: COLORS.primary,
-              headerStyle: { backgroundColor: COLORS.surface },
+              headerShown: false,
+            }}
+          />
+          <Stack.Screen
+            name="route-tracking"
+            options={{
+              headerShown: false,
+            }}
+          />
+          <Stack.Screen
+            name="qr-scanner"
+            options={{
+              headerShown: false,
+            }}
+          />
+          <Stack.Screen
+            name="delivery-confirmed"
+            options={{
+              headerShown: false,
             }}
           />
           <Stack.Screen

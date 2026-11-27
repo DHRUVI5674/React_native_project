@@ -22,6 +22,9 @@ import DonationCard from '../../components/DonationCard';
 import TaskCard from '../../components/TaskCard';
 import EmptyState from '../../components/EmptyState';
 import Button from '../../components/Button';
+import DonorMyDonationsView from '../../components/DonorMyDonationsView';
+import NgoBrowseFoodView from '../../components/NgoBrowseFoodView';
+import VolunteerExploreView from '../../components/VolunteerExploreView';
 
 const CATEGORIES = [
   { id: '', label: 'All' },
@@ -33,6 +36,27 @@ const CATEGORIES = [
 ];
 
 export default function DonationsScreen() {
+  const { user } = useAuth();
+
+  // Donor section uses the new premium donations experience
+  if (user?.role === 'donor') {
+    return <DonorMyDonationsView />;
+  }
+
+  // NGO Recipient section uses the new premium Available Food browse experience
+  if (user?.role === 'recipient') {
+    return <NgoBrowseFoodView />;
+  }
+
+  // Volunteer section uses the new premium Available Missions explore experience
+  if (user?.role === 'volunteer') {
+    return <VolunteerExploreView />;
+  }
+
+  return <DefaultDonationsView />;
+}
+
+function DefaultDonationsView() {
   const router = useRouter();
   const { user } = useAuth();
 

@@ -12,6 +12,7 @@ const requestRoutes = require('./routes/requestRoutes');
 const volunteerRoutes = require('./routes/volunteerRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
 const adminRoutes = require('./routes/adminRoutes');
+const qrRoutes = require('./routes/qrRoutes');
 
 const app = express();
 
@@ -66,6 +67,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/donations', donationRoutes);
 app.use('/api/requests', requestRoutes);
 app.use('/api/volunteer', volunteerRoutes);
+app.use('/api/qr', qrRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/admin', adminRoutes);
 

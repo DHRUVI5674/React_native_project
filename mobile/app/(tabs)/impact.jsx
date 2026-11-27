@@ -35,8 +35,27 @@ import api from '../../services/api';
 import { useImpactData } from '../../src/hooks/useImpactData';
 import { useAuth } from '../../context/AuthContext';
 import { COLORS, SPACING, RADIUS, SHADOWS } from '../../constants/theme';
+import DonorImpactView from '../../components/DonorImpactView';
+import NgoImpactView from '../../components/NgoImpactView';
+import VolunteerImpactView from '../../components/VolunteerImpactView';
 
 export default function ImpactScreen() {
+  const { user } = useAuth();
+
+  if (user?.role === 'donor') {
+    return <DonorImpactView />;
+  }
+  if (user?.role === 'recipient') {
+    return <NgoImpactView />;
+  }
+  if (user?.role === 'volunteer') {
+    return <VolunteerImpactView />;
+  }
+
+  return <DefaultImpactView />;
+}
+
+function DefaultImpactView() {
   const insets = useSafeAreaInsets();
   const { token } = useAuth();
   const { stats, distributions, news, events, loading, error, refresh } = useImpactData(token);
