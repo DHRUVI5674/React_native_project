@@ -28,6 +28,8 @@ import {
   Edit3,
   X,
   Lock,
+  QrCode,
+  ShieldCheck,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../context/AuthContext';
@@ -227,6 +229,22 @@ export default function NgoProfileView() {
         {/* Operations & Preferences */}
         <Text style={styles.sectionLabel}>NGO OPERATIONS & SETTINGS</Text>
         <View style={styles.whiteCard}>
+          <TouchableOpacity
+            style={styles.menuRow}
+            onPress={() => router.push({ pathname: '/qr-scanner', params: { mode: 'VOLUNTEER_ID' } })}
+          >
+            <View style={[styles.greenIconBox, { backgroundColor: '#DCFCE7' }]}>
+              <QrCode size={17} color={COLORS.primaryDark} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.menuTitle, { color: COLORS.primaryDark, fontWeight: '700' }]}>Verify Volunteer Identity</Text>
+              <Text style={styles.menuSub}>Scan badge to confirm volunteer identity</Text>
+            </View>
+            <ChevronRight size={17} color={COLORS.primaryDark} />
+          </TouchableOpacity>
+
+          <View style={styles.divider} />
+
           <TouchableOpacity
             style={styles.menuRow}
             onPress={() =>

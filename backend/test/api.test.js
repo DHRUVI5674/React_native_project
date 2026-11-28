@@ -212,13 +212,31 @@ const runTests = async () => {
     const claimRes = await request(`/volunteer/tasks/${taskId}/accept`, 'PUT', null, volunteerToken);
     assert(claimRes.status === 200 && claimRes.body.task.status === 'ACCEPTED', 'Volunteer accepts task');
 
-    // 15. Volunteer Confirms Pickup
-    const pickupRes = await request(`/volunteer/tasks/${taskId}/pickup`, 'PUT', null, volunteerToken);
-    assert(pickupRes.status === 200 && pickupRes.body.task.status === 'PICKED_UP', 'Volunteer confirms pickup');
+    // 15. Donor Displays Pickup QR & Volunteer Verifies Pickup QR
+    const donorQrRes = await request(`/volunteer/tasks/${taskId}/donor-qr`, 'GET', null, donorToken);
+    assert(donorQrRes.status === 200 && donorQrRes.body.token, 'Donor retrieves Pickup QR');
 
-    // 16. Volunteer Confirms Delivery
-    const deliverRes = await request(`/volunteer/tasks/${taskId}/deliver`, 'PUT', null, volunteerToken);
-    assert(deliverRes.status === 200 && deliverRes.body.task.status === 'DELIVERED', 'Volunteer confirms delivery');
+    const pickupRes = await request(
+      '/qr/pickup/verify',
+      'POST',
+      { token: donorQrRes.body.token, taskId },
+      volunteerToken
+    );
+    assert(
+      pickupRes.status === 200 &&
+        pickupRes.body.task.status === 'PICKED_UP' &&
+        pickupRes.body.deliveryPass?.token,
+      'Volunteer verifies Pickup QR and receives Delivery Pass'
+    );
+
+    // 16. NGO Verifies Volunteer Delivery Pass QR
+    const deliverRes = await request(
+      '/qr/delivery/verify',
+      'POST',
+      { token: pickupRes.body.deliveryPass.token, taskId },
+      recipientToken
+    );
+    assert(deliverRes.status === 200 && deliverRes.body.task.status === 'DELIVERED', 'NGO verifies Delivery Pass and completes mission');
 
     // 17. Check Notification for Recipient
     const notifRes = await request('/notifications', 'GET', null, recipientToken);

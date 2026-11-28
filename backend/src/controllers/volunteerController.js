@@ -6,10 +6,7 @@ const Request = require('../models/Request');
 const QrToken = require('../models/QrToken');
 const User = require('../models/User');
 const { createNotification } = require('../utils/notificationHelper');
-
-const hashToken = (token) => {
-  return crypto.createHash('sha256').update(token.trim()).digest('hex');
-};
+const { hashToken, encryptToken, decryptToken, generatePassId } = require('../utils/qrCrypto');
 
 // @desc    Get all available delivery tasks ready for volunteers
 // @route   GET /api/volunteer/available-tasks
@@ -268,30 +265,18 @@ const acceptTask = async (req, res, next) => {
       });
     }
 
-    // 6. Generate Secure Pickup QR Token
-    const rawToken = crypto.randomBytes(32).toString('hex');
-    const tHash = hashToken(rawToken);
-    const expiresAt = new Date(Date.now() + 4 * 3600 * 1000); // 4 hours
-
-    await QrToken.create({
-      task: updatedTask._id,
-      tokenHash: tHash,
-      purpose: 'PICKUP',
-      issuedTo: req.user._id,
-      expiresAt,
-    });
-
-    // 7. Send Notifications asynchronously (non-blocking)
+    // 6. Send Notifications asynchronously (non-blocking)
     if (updatedTask.donation?.donor) {
       const donorId = updatedTask.donation.donor._id || updatedTask.donation.donor;
       createNotification({
         recipient: donorId,
         sender: req.user._id,
         title: 'Volunteer Assigned for Pickup',
-        message: `${req.user.name} will pick up "${updatedTask.donation.title}". Show pickup pass upon arrival.`,
+        message: `${req.user.name} will pick up "${updatedTask.donation.title}". Open "Show Pickup QR" when they arrive.`,
         type: 'TASK_ASSIGNED',
         relatedDonation: updatedTask.donation._id,
         relatedRequest: updatedTask.request?._id,
+        relatedTask: updatedTask._id,
       }).catch((e) => console.warn('Notification error (donor):', e.message));
     }
 
@@ -300,11 +285,12 @@ const acceptTask = async (req, res, next) => {
       createNotification({
         recipient: recipientId,
         sender: req.user._id,
-        title: 'Volunteer On the Way!',
-        message: `${req.user.name} is handling your food delivery. Phone: ${req.user.phone}`,
+        title: 'Volunteer Assigned to Your Delivery!',
+        message: `${req.user.name} has accepted your food delivery. Phone: ${req.user.phone}`,
         type: 'TASK_ASSIGNED',
         relatedDonation: updatedTask.donation?._id,
         relatedRequest: updatedTask.request?._id,
+        relatedTask: updatedTask._id,
       }).catch((e) => console.warn('Notification error (recipient):', e.message));
     }
 
@@ -312,7 +298,6 @@ const acceptTask = async (req, res, next) => {
       success: true,
       message: "Mission Accepted! Someone's meal is now one step closer.",
       task: updatedTask,
-      pickupToken: rawToken,
     });
   } catch (error) {
     next(error);
@@ -428,14 +413,22 @@ const updateLocation = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Mission task not found.' });
     }
 
+    if (['DELIVERED', 'CANCELLED'].includes(task.status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Tracking is disabled because this mission is ${task.status.toLowerCase()}.`,
+      });
+    }
+
     const volId = task.volunteer?.toString();
     if (volId !== req.user._id.toString() && req.user.role !== 'admin') {
       return res.status(403).json({ success: false, message: 'Unauthorized.' });
     }
 
+    task.trackingActive = true;
     task.lastKnownVolunteerLocation = {
-      latitude,
-      longitude,
+      latitude: Number(latitude),
+      longitude: Number(longitude),
       heading: heading || 0,
       speed: speed || 0,
       updatedAt: new Date(),
@@ -444,6 +437,7 @@ const updateLocation = async (req, res, next) => {
 
     res.status(200).json({
       success: true,
+      trackingActive: task.trackingActive,
       location: task.lastKnownVolunteerLocation,
     });
   } catch (error) {
@@ -451,9 +445,9 @@ const updateLocation = async (req, res, next) => {
   }
 };
 
-// @desc    Get volunteer location for active mission
+// @desc    Get volunteer location for active mission (Authorized mission participants only)
 // @route   GET /api/volunteer/tasks/:id/location
-// @access  Private
+// @access  Private (Assigned Volunteer, Donor, Assigned NGO, Admin)
 const getLocation = async (req, res, next) => {
   try {
     const { id } = req.params;
@@ -462,17 +456,80 @@ const getLocation = async (req, res, next) => {
     }
 
     const task = await Task.findById(id)
-      .populate('donation')
-      .populate('request');
+      .populate({ path: 'donation', select: 'title donor location pickupAddress' })
+      .populate({ path: 'request', select: 'recipient deliveryAddress' })
+      .populate('volunteer', 'name avatar phone');
 
     if (!task) {
       return res.status(404).json({ success: false, message: 'Mission not found.' });
     }
 
+    // Strict authorization: only assigned volunteer, donor, assigned NGO, or admin
+    const userId = req.user._id.toString();
+    const volId = task.volunteer?._id?.toString() || task.volunteer?.toString();
+    const donorId = task.donation?.donor?.toString();
+    const recipientId = task.request?.recipient?.toString();
+
+    if (![volId, donorId, recipientId].includes(userId) && req.user.role !== 'admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'Unauthorized. You cannot view location for an unrelated mission.',
+      });
+    }
+
+    const loc = task.lastKnownVolunteerLocation || null;
+    const isStale =
+      loc?.updatedAt && Date.now() - new Date(loc.updatedAt).getTime() > 90 * 1000;
+
+    // Calculate reliable distance/ETA to destination if coordinates exist
+    let distanceKm = null;
+    let etaMinutes = null;
+    const isPostPickup = ['PICKED_UP', 'IN_TRANSIT', 'ARRIVED_AT_NGO'].includes(task.status);
+    const targetCoords = isPostPickup
+      ? task.deliveryCoordinates
+      : task.pickupCoordinates || task.donation?.location?.coordinates;
+
+    if (
+      loc?.latitude &&
+      loc?.longitude &&
+      Array.isArray(targetCoords) &&
+      targetCoords.length === 2 &&
+      (targetCoords[0] !== 0 || targetCoords[1] !== 0)
+    ) {
+      const [tLng, tLat] = targetCoords;
+      const R = 6371;
+      const dLat = ((tLat - loc.latitude) * Math.PI) / 180;
+      const dLon = ((tLng - loc.longitude) * Math.PI) / 180;
+      const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos((loc.latitude * Math.PI) / 180) *
+          Math.cos((tLat * Math.PI) / 180) *
+          Math.sin(dLon / 2) *
+          Math.sin(dLon / 2);
+      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      distanceKm = Math.round(R * c * 10) / 10;
+      etaMinutes = Math.max(2, Math.round((distanceKm / 20) * 60));
+    }
+
     res.status(200).json({
       success: true,
-      location: task.lastKnownVolunteerLocation || null,
+      location: loc,
+      trackingActive: Boolean(task.trackingActive && !['DELIVERED', 'CANCELLED'].includes(task.status)),
+      isStale: Boolean(isStale),
       status: task.status,
+      volunteer: task.volunteer
+        ? {
+            name: task.volunteer.name,
+            avatar: task.volunteer.avatar || '',
+            phone: task.volunteer.phone || '',
+          }
+        : null,
+      pickupAddress: task.pickupAddress,
+      pickupCoordinates: task.pickupCoordinates || task.donation?.location?.coordinates || null,
+      deliveryAddress: task.deliveryAddress,
+      deliveryCoordinates: task.deliveryCoordinates || null,
+      distanceKm,
+      etaMinutes,
     });
   } catch (error) {
     next(error);
@@ -581,10 +638,17 @@ const confirmDelivery = async (req, res, next) => {
       return res.status(403).json({ success: false, message: 'Unauthorized. You are not assigned to this mission.' });
     }
 
-    if (task.status !== 'PICKED_UP') {
+    if (req.user.role !== 'admin' && task.deliveryVerificationStatus !== 'VERIFIED') {
+      return res.status(403).json({
+        success: false,
+        message: 'Delivery can only be completed after the NGO scans and verifies your Delivery Pass QR.',
+      });
+    }
+
+    if (!['PICKED_UP', 'IN_TRANSIT', 'ARRIVED_AT_NGO'].includes(task.status)) {
       return res.status(400).json({
         success: false,
-        message: `Cannot complete delivery. Mission is currently ${task.status}. Must be in PICKED_UP state.`,
+        message: `Cannot complete delivery. Mission is currently ${task.status}.`,
       });
     }
 
@@ -592,6 +656,8 @@ const confirmDelivery = async (req, res, next) => {
     task.status = 'DELIVERED';
     task.deliveredTime = now;
     task.deliveredAt = now;
+    task.trackingActive = false;
+    task.impactRecorded = true;
     task.deliveryVerificationStatus = 'VERIFIED';
     task.verificationAudit.push({
       action: 'DELIVERY_COMPLETED',
@@ -664,6 +730,7 @@ const cancelTask = async (req, res, next) => {
     // Release the task back to ASSIGNED so another volunteer can claim it
     task.status = 'ASSIGNED';
     task.volunteer = null;
+    task.trackingActive = false;
     task.verificationAudit.push({
       action: 'RELEASED',
       actorId: req.user._id,
@@ -871,12 +938,20 @@ const getVolunteerLeaderboard = async (req, res, next) => {
 const getVolunteerStats = async (req, res, next) => {
   try {
     const volunteerId = req.user._id;
+    const activeStatuses = [
+      'ACCEPTED',
+      'EN_ROUTE_TO_DONOR',
+      'ARRIVED_AT_DONOR',
+      'PICKED_UP',
+      'IN_TRANSIT',
+      'ARRIVED_AT_NGO',
+    ];
 
-    const [totalCompleted, pendingTasks, availableCount] = await Promise.all([
-      Task.countDocuments({ volunteer: volunteerId, status: 'DELIVERED' }),
+    const [completedTasks, pendingTasks, availableCount] = await Promise.all([
+      Task.find({ volunteer: volunteerId, status: 'DELIVERED' }).populate('donation', 'peopleServed quantity unit'),
       Task.countDocuments({
         volunteer: volunteerId,
-        status: { $in: ['ACCEPTED', 'PICKED_UP'] },
+        status: { $in: activeStatuses },
       }),
       Task.countDocuments({
         status: 'ASSIGNED',
@@ -884,16 +959,31 @@ const getVolunteerStats = async (req, res, next) => {
       }),
     ]);
 
+    const totalCompleted = completedTasks.length;
+    const peopleHelped = completedTasks.reduce(
+      (sum, t) => sum + (t.donation?.peopleServed || 0),
+      0
+    );
+    const totalKg = completedTasks.reduce(
+      (sum, t) => sum + (t.donation?.unit === 'kg' ? Number(t.donation?.quantity || 0) : 0),
+      0
+    );
+    const totalKm = completedTasks.reduce((sum, t) => {
+      const distStr = t.actualDistance || t.estimatedDistance || '';
+      const num = parseFloat(distStr);
+      return sum + (Number.isFinite(num) ? num : 0);
+    }, 0);
+
     res.status(200).json({
       success: true,
       stats: {
         totalCompleted,
         pendingTasks,
         availableCount,
-        totalDelivered: totalCompleted * 15,
-        peopleHelped: totalCompleted * 15,
-        totalKg: totalCompleted * 6,
-        totalKm: Math.max(12, Math.round(totalCompleted * 3.8)),
+        totalDelivered: peopleHelped,
+        peopleHelped,
+        totalKg: Math.round(totalKg * 10) / 10,
+        totalKm: Math.round(totalKm * 10) / 10,
       },
     });
   } catch (error) {
@@ -969,6 +1059,46 @@ const transitionTask = async (req, res, next, toStatus) => {
       .populate({ path: 'request', populate: { path: 'recipient', select: 'name phone organizationName address location' } })
       .populate('volunteer', 'name phone email avatar');
 
+    // Milestone notifications (non-blocking)
+    const foodTitle = populated?.donation?.title || 'Food Donation';
+    const donorId = populated?.donation?.donor?._id || populated?.donation?.donor;
+    const recipientId = populated?.request?.recipient?._id || populated?.request?.recipient;
+
+    if (toStatus === 'ARRIVED_AT_DONOR' && donorId) {
+      createNotification({
+        recipient: donorId,
+        sender: req.user._id,
+        title: 'Volunteer Arrived at Pickup',
+        message: `${req.user.name} has arrived to pick up "${foodTitle}". Please show your Pickup QR.`,
+        type: 'ARRIVED_AT_PICKUP',
+        relatedDonation: populated?.donation?._id,
+        relatedRequest: populated?.request?._id,
+        relatedTask: populated._id,
+      }).catch(() => {});
+    } else if (toStatus === 'IN_TRANSIT' && recipientId) {
+      createNotification({
+        recipient: recipientId,
+        sender: req.user._id,
+        title: 'Volunteer Started Delivery',
+        message: `${req.user.name} is now on the way to your NGO with "${foodTitle}".`,
+        type: 'DELIVERY_STARTED',
+        relatedDonation: populated?.donation?._id,
+        relatedRequest: populated?.request?._id,
+        relatedTask: populated._id,
+      }).catch(() => {});
+    } else if (toStatus === 'ARRIVED_AT_NGO' && recipientId) {
+      createNotification({
+        recipient: recipientId,
+        sender: req.user._id,
+        title: 'Volunteer Arrived at NGO',
+        message: `${req.user.name} has arrived with "${foodTitle}". Please scan their Delivery Pass QR.`,
+        type: 'ARRIVED_AT_NGO',
+        relatedDonation: populated?.donation?._id,
+        relatedRequest: populated?.request?._id,
+        relatedTask: populated._id,
+      }).catch(() => {});
+    }
+
     return res.status(200).json({
       success: true,
       message: `Status updated to ${toStatus}`,
@@ -1031,44 +1161,55 @@ const getDonorPickupQr = async (req, res, next) => {
       });
     }
 
-    // Find or generate ACTIVE PICKUP token
+    // Find or generate ACTIVE PICKUP token (reuse existing valid token without rotating)
+    const now = new Date();
     let qrRecord = await QrToken.findOne({
       task: task._id,
       purpose: 'PICKUP',
       status: 'ACTIVE',
-      expiresAt: { $gt: new Date() },
+      expiresAt: { $gt: now },
     });
 
-    let rawToken;
-    if (!qrRecord) {
+    let rawToken = qrRecord?.encryptedToken ? decryptToken(qrRecord.encryptedToken) : null;
+    if (!qrRecord || !rawToken) {
+      if (qrRecord) {
+        qrRecord.status = 'REVOKED';
+        await qrRecord.save();
+      }
       rawToken = crypto.randomBytes(32).toString('hex');
+      const passId = generatePassId('BS-PK');
       qrRecord = await QrToken.create({
         task: task._id,
         tokenHash: hashToken(rawToken),
+        encryptedToken: encryptToken(rawToken),
+        passId,
         purpose: 'PICKUP',
         issuedTo: req.user._id,
-        expiresAt: new Date(Date.now() + 4 * 3600 * 1000),
+        issuedAt: now,
+        expiresAt: new Date(now.getTime() + 4 * 3600 * 1000),
       });
-    } else {
-      // Re-roll so raw token can be returned
-      rawToken = crypto.randomBytes(32).toString('hex');
-      qrRecord.tokenHash = hashToken(rawToken);
-      qrRecord.expiresAt = new Date(Date.now() + 4 * 3600 * 1000);
-      await qrRecord.save();
     }
+
+    const donationId = task.donation?._id?.toString() || task.donation?.toString();
+    const requestId = task.request?._id?.toString() || task.request?.toString();
+    const volunteerId = task.volunteer?._id?.toString() || task.volunteer?.toString() || null;
 
     const qrPayload = JSON.stringify({
       bhojanSevaPass: true,
+      passId: qrRecord.passId || null,
       taskId: task._id.toString(),
+      donationId,
+      requestId,
+      volunteerId,
       purpose: 'PICKUP',
       token: rawToken,
-      donorId: req.user._id.toString(),
-      timestamp: Date.now(),
+      timestamp: qrRecord.issuedAt ? new Date(qrRecord.issuedAt).getTime() : now.getTime(),
     });
 
     return res.status(200).json({
       success: true,
       purpose: 'PICKUP',
+      passId: qrRecord.passId || null,
       token: rawToken,
       qrPayload,
       expiresAt: qrRecord.expiresAt,
@@ -1117,46 +1258,82 @@ const getDeliveryQr = async (req, res, next) => {
       });
     }
 
-    // Find or generate ACTIVE DELIVERY token
+    // Find or generate ACTIVE DELIVERY token (reuse existing valid pass without rotating)
+    const now = new Date();
     let qrRecord = await QrToken.findOne({
       task: task._id,
       purpose: 'DELIVERY',
       status: 'ACTIVE',
-      expiresAt: { $gt: new Date() },
+      expiresAt: { $gt: now },
     });
 
-    let rawToken;
-    if (!qrRecord) {
+    let rawToken = qrRecord?.encryptedToken ? decryptToken(qrRecord.encryptedToken) : null;
+    if (!qrRecord || !rawToken) {
+      if (qrRecord) {
+        qrRecord.status = 'REVOKED';
+        await qrRecord.save();
+      }
       rawToken = crypto.randomBytes(32).toString('hex');
+      const passId = task.deliveryPassId || generatePassId('BS-DP');
       qrRecord = await QrToken.create({
         task: task._id,
         tokenHash: hashToken(rawToken),
+        encryptedToken: encryptToken(rawToken),
+        passId,
         purpose: 'DELIVERY',
         issuedTo: req.user._id,
-        expiresAt: new Date(Date.now() + 8 * 3600 * 1000), // 8 hours for delivery
+        issuedAt: now,
+        expiresAt: new Date(now.getTime() + 8 * 3600 * 1000), // 8 hours for delivery
       });
-    } else {
-      rawToken = crypto.randomBytes(32).toString('hex');
-      qrRecord.tokenHash = hashToken(rawToken);
-      qrRecord.expiresAt = new Date(Date.now() + 8 * 3600 * 1000);
-      await qrRecord.save();
+      if (!task.deliveryPassId) {
+        task.deliveryPassId = passId;
+        await task.save();
+      }
     }
+
+    const passId = qrRecord.passId || task.deliveryPassId || generatePassId('BS-DP');
+    const donationId = task.donation?._id?.toString() || task.donation?.toString();
 
     const qrPayload = JSON.stringify({
       bhojanSevaPass: true,
+      passId,
       taskId: task._id.toString(),
+      donationId,
       purpose: 'DELIVERY',
       token: rawToken,
       volunteerId: req.user._id.toString(),
-      timestamp: Date.now(),
+      timestamp: qrRecord.issuedAt ? new Date(qrRecord.issuedAt).getTime() : now.getTime(),
     });
 
-    return res.status(200).json({
-      success: true,
+    const deliveryPass = {
+      passId,
+      taskId: task._id.toString(),
+      donationId,
       purpose: 'DELIVERY',
       token: rawToken,
       qrPayload,
       expiresAt: qrRecord.expiresAt,
+      foodTitle: task.donation?.title || 'Surplus Food Batch',
+      quantity: task.donation?.quantity || 0,
+      unit: task.donation?.unit || 'servings',
+      peopleServed: task.donation?.peopleServed || 0,
+      ngoName:
+        task.request?.recipient?.organizationName ||
+        task.request?.recipient?.name ||
+        task.recipientContact?.name ||
+        'Recipient NGO',
+      pickupVerifiedAt: task.pickupVerifiedAt || task.pickupTime,
+      deliveryStatus: task.status === 'DELIVERED' ? 'Delivered' : 'Awaiting Delivery',
+    };
+
+    return res.status(200).json({
+      success: true,
+      purpose: 'DELIVERY',
+      passId,
+      token: rawToken,
+      qrPayload,
+      expiresAt: qrRecord.expiresAt,
+      deliveryPass,
       task,
     });
   } catch (error) {

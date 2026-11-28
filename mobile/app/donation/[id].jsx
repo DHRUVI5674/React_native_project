@@ -33,10 +33,15 @@ import {
   Sparkles,
   Edit,
   Trash2,
+  QrCode,
+  Navigation,
+  X,
 } from 'lucide-react-native';
+import QRCode from 'react-native-qrcode-svg';
 import { useAuth } from '../../context/AuthContext';
 import { donationService } from '../../services/donationService';
 import { requestService } from '../../services/requestService';
+import { volunteerService } from '../../services/volunteerService';
 import { COLORS, SPACING, RADIUS, SHADOWS } from '../../constants/theme';
 import Button from '../../components/Button';
 import Input from '../../components/Input';
@@ -48,7 +53,9 @@ export default function DonationDetailsScreen() {
   const { user } = useAuth();
 
   const [donation, setDonation] = useState(null);
+  const [linkedTask, setLinkedTask] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [qrModal, setQrModal] = useState({ visible: false, loading: false, qrPayload: '' });
 
   // Recipient request modal
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
@@ -62,6 +69,7 @@ export default function DonationDetailsScreen() {
     try {
       const res = await donationService.getDonationById(id);
       setDonation(res?.donation || null);
+      setLinkedTask(res?.task || null);
       if (res?.donation) {
         setRequestQty(String(res.donation.quantity - (res.donation.claimedQuantity || 0)));
         setPeopleToFeed(String(res.donation.peopleServed || 1));
@@ -133,6 +141,18 @@ export default function DonationDetailsScreen() {
       Alert.alert('Request Failed', err.message || 'Could not place request');
     } finally {
       setRequestLoading(false);
+    }
+  };
+
+  const handleShowPickupQr = async () => {
+    if (!linkedTask?._id) return;
+    setQrModal({ visible: true, loading: true, qrPayload: '' });
+    try {
+      const res = await volunteerService.getDonorPickupQr(linkedTask._id);
+      setQrModal({ visible: true, loading: false, qrPayload: res?.qrPayload || '' });
+    } catch (err) {
+      setQrModal({ visible: false, loading: false, qrPayload: '' });
+      Alert.alert('Pickup QR Error', err.message || 'Unable to load Pickup QR.');
     }
   };
 
@@ -404,6 +424,48 @@ export default function DonationDetailsScreen() {
           </View>
         )}
 
+        {isOwner &&
+          linkedTask?._id &&
+          ['ACCEPTED', 'EN_ROUTE_TO_DONOR', 'ARRIVED_AT_DONOR'].includes(linkedTask.status) && (
+            <TouchableOpacity style={styles.claimBtn} onPress={handleShowPickupQr}>
+              <QrCode size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
+              <Text style={styles.claimBtnText}>Show Pickup QR</Text>
+            </TouchableOpacity>
+          )}
+
+        {user?.role === 'recipient' &&
+          linkedTask?._id &&
+          ['ACCEPTED', 'EN_ROUTE_TO_DONOR', 'ARRIVED_AT_DONOR', 'PICKED_UP', 'IN_TRANSIT', 'ARRIVED_AT_NGO'].includes(
+            linkedTask.status
+          ) && (
+            <TouchableOpacity
+              style={[styles.claimBtn, { backgroundColor: '#2563EB', marginBottom: 10 }]}
+              onPress={() =>
+                router.push({ pathname: '/route-tracking', params: { taskId: linkedTask._id } })
+              }
+            >
+              <Navigation size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
+              <Text style={styles.claimBtnText}>Track Volunteer Live</Text>
+            </TouchableOpacity>
+          )}
+
+        {user?.role === 'recipient' &&
+          linkedTask?._id &&
+          ['PICKED_UP', 'IN_TRANSIT', 'ARRIVED_AT_NGO'].includes(linkedTask.status) && (
+            <TouchableOpacity
+              style={styles.claimBtn}
+              onPress={() =>
+                router.push({
+                  pathname: '/qr-scanner',
+                  params: { mode: 'DELIVERY', taskId: linkedTask._id },
+                })
+              }
+            >
+              <QrCode size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
+              <Text style={styles.claimBtnText}>Scan Volunteer Delivery Pass</Text>
+            </TouchableOpacity>
+          )}
+
         {canRequest && (
           <TouchableOpacity
             style={styles.claimBtn}
@@ -413,6 +475,61 @@ export default function DonationDetailsScreen() {
           </TouchableOpacity>
         )}
       </ScrollView>
+
+      {/* Donor Pickup QR Modal */}
+      <Modal
+        visible={qrModal.visible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setQrModal({ visible: false, loading: false, qrPayload: '' })}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalSheet, { alignItems: 'center' }]}>
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                width: '100%',
+                marginBottom: 14,
+              }}
+            >
+              <Text style={styles.modalSheetTitle}>Donor Pickup QR</Text>
+              <TouchableOpacity
+                onPress={() => setQrModal({ visible: false, loading: false, qrPayload: '' })}
+              >
+                <X size={20} color={COLORS.textPrimary} />
+              </TouchableOpacity>
+            </View>
+            {qrModal.loading ? (
+              <ActivityIndicator size="large" color={COLORS.primary} style={{ marginVertical: 30 }} />
+            ) : qrModal.qrPayload ? (
+              <View
+                style={{
+                  padding: 14,
+                  backgroundColor: '#FFFFFF',
+                  borderRadius: 16,
+                  borderWidth: 2,
+                  borderColor: '#DCFCE7',
+                }}
+              >
+                <QRCode value={qrModal.qrPayload} size={200} color="#0F172A" backgroundColor="#FFFFFF" />
+              </View>
+            ) : null}
+            <Text
+              style={{
+                fontSize: 12.5,
+                color: COLORS.textSecondary,
+                textAlign: 'center',
+                marginTop: 14,
+                lineHeight: 18,
+              }}
+            >
+              Show this QR code to the assigned volunteer upon arrival to verify food collection.
+            </Text>
+          </View>
+        </View>
+      </Modal>
 
       {/* Recipient Claim Modal */}
       <Modal visible={isRequestModalOpen} animationType="slide" transparent>

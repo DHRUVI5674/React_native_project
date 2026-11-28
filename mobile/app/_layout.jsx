@@ -71,6 +71,12 @@ export default function RootLayout() {
             }}
           />
           <Stack.Screen
+            name="delivery-pass"
+            options={{
+              headerShown: false,
+            }}
+          />
+          <Stack.Screen
             name="admin/users"
             options={{
               headerShown: true,

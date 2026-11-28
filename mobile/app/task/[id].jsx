@@ -67,6 +67,26 @@ export default function MissionDetailsScreen() {
   const [qrData, setQrData] = useState(null);
   const [qrLoading, setQrLoading] = useState(false);
 
+  const loadMissionPass = useCallback(async () => {
+    if (!taskId) return;
+    try {
+      setQrLoading(true);
+      const isPost = ['PICKED_UP', 'IN_TRANSIT', 'ARRIVED_AT_NGO'].includes(task?.status);
+      let res;
+      if (isPost) {
+        res = await volunteerService.getDeliveryQr(taskId);
+      } else {
+        res = await volunteerService.getMissionPass(taskId);
+      }
+      setQrData(res?.deliveryPass || res);
+    } catch (err) {
+      console.warn('[MissionDetails] Pass load error:', err.message);
+      Alert.alert('Pass Error', err.message || 'Could not load mission pass.');
+    } finally {
+      setQrLoading(false);
+    }
+  }, [taskId, task?.status]);
+
   const fetchTaskDetails = useCallback(async (isSilent = false) => {
     if (!taskId || taskId === 'undefined' || taskId === 'null') {
       setLoading(false);
@@ -133,6 +153,7 @@ export default function MissionDetailsScreen() {
     }
   }, [taskId]);
 
+  // Refresh task details when returning from scanner / tracking
   useEffect(() => {
     fetchTaskDetails();
   }, [fetchTaskDetails]);
@@ -142,19 +163,30 @@ export default function MissionDetailsScreen() {
     fetchTaskDetails(true);
   };
 
-  // Fetch / Refresh Mission Pass QR
-  const loadMissionPass = async () => {
-    if (!taskId) return;
-    try {
-      setQrLoading(true);
-      const res = await volunteerService.getMissionPass(taskId);
-      setQrData(res);
-      setIsPassModalOpen(true);
-    } catch (err) {
-      Alert.alert('Mission Pass Error', err.message || 'Unable to generate QR code.');
-    } finally {
-      setQrLoading(false);
-    }
+  // Granular status transition helper
+  const handleTransition = async (actionFn, title, message) => {
+    if (actionLoading || !taskId) return;
+    Alert.alert(title, message, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Confirm',
+        onPress: async () => {
+          try {
+            setActionLoading(true);
+            const res = await actionFn(taskId);
+            if (res?.task) {
+              setTask(res.task);
+            } else {
+              await fetchTaskDetails(true);
+            }
+          } catch (err) {
+            Alert.alert('Error', err.message || 'Could not update mission status.');
+          } finally {
+            setActionLoading(false);
+          }
+        },
+      },
+    ]);
   };
 
   // 1. Accept Mission Action
@@ -177,8 +209,10 @@ export default function MissionDetailsScreen() {
               } else {
                 await fetchTaskDetails(true);
               }
-              Alert.alert('Mission Accepted! 🎉', "Someone's meal is now one step closer. Head to the donor to collect.");
-              loadMissionPass();
+              Alert.alert(
+                'Mission Accepted! 🎉',
+                "Head to the donor location. When you arrive, scan the donor's Pickup QR to verify collection."
+              );
             } catch (e) {
               const status = e.statusCode || e.response?.status;
               if (status === 409) {
@@ -191,68 +225,6 @@ export default function MissionDetailsScreen() {
               } else {
                 Alert.alert('Cannot Claim Mission', e.message || 'An error occurred while claiming this mission.');
               }
-            } finally {
-              setActionLoading(false);
-            }
-          },
-        },
-      ]
-    );
-  };
-
-  // 2. Confirm Food Pickup Action
-  const handleConfirmPickup = async () => {
-    if (actionLoading || !taskId) return;
-
-    Alert.alert(
-      'Confirm Food Pickup',
-      'Have you inspected and received the food items from the donor?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Confirm Pickup',
-          onPress: async () => {
-            try {
-              setActionLoading(true);
-              const res = await volunteerService.confirmPickup(taskId);
-              if (res?.task) {
-                setTask(res.task);
-              } else {
-                await fetchTaskDetails(true);
-              }
-              Alert.alert('Pickup Confirmed! 🚚', 'Food is now in transit. Safe travels to the destination NGO!');
-            } catch (err) {
-              Alert.alert('Error', err.message || 'Could not confirm food pickup.');
-            } finally {
-              setActionLoading(false);
-            }
-          },
-        },
-      ]
-    );
-  };
-
-  // 3. Complete Delivery Action
-  const handleCompleteDelivery = async () => {
-    if (actionLoading || !taskId) return;
-
-    Alert.alert(
-      'Complete Delivery',
-      'Have you handed over the food to the designated NGO recipient?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Confirm Delivery',
-          onPress: async () => {
-            try {
-              setActionLoading(true);
-              const res = await volunteerService.confirmDelivery(taskId);
-              if (res?.task) {
-                setTask(res.task);
-              }
-              router.replace('/delivery-confirmed');
-            } catch (err) {
-              Alert.alert('Error', err.message || 'Could not complete delivery.');
             } finally {
               setActionLoading(false);
             }
@@ -424,8 +396,8 @@ export default function MissionDetailsScreen() {
   const isAssignedToMe = Boolean(assignedVolId && currentUserId && assignedVolId === currentUserId);
   const isAvailableForClaim = task?.status === 'ASSIGNED' && !assignedVolId;
   const isClaimedByOther = Boolean(assignedVolId && !isAssignedToMe && user?.role !== 'admin');
-  const isAccepted = task?.status === 'ACCEPTED';
-  const isPickedUp = task?.status === 'PICKED_UP';
+  const isPrePickup = ['ACCEPTED', 'EN_ROUTE_TO_DONOR', 'ARRIVED_AT_DONOR'].includes(task?.status);
+  const isPostPickup = ['PICKED_UP', 'IN_TRANSIT', 'ARRIVED_AT_NGO'].includes(task?.status);
   const isDelivered = task?.status === 'DELIVERED';
   const isCancelled = task?.status === 'CANCELLED';
 
@@ -600,7 +572,7 @@ export default function MissionDetailsScreen() {
           {[
             { label: 'Mission Created', done: true, time: task?.createdAt },
             { label: 'Volunteer Assigned', done: Boolean(task?.volunteer), time: task?.acceptedAt },
-            { label: 'Food Pickup Verified', done: task?.pickupVerificationStatus === 'VERIFIED' || isPickedUp || isDelivered, time: task?.pickupVerifiedAt || task?.pickupTime },
+            { label: 'Food Pickup Verified', done: task?.pickupVerificationStatus === 'VERIFIED' || isPostPickup || isDelivered, time: task?.pickupVerifiedAt || task?.pickupTime },
             { label: 'Delivery Verified by NGO', done: task?.deliveryVerificationStatus === 'VERIFIED' || isDelivered, time: task?.deliveredAt || task?.deliveredTime },
           ].map((step, idx) => (
             <View key={step.label} style={styles.stepRow}>
@@ -644,39 +616,85 @@ export default function MissionDetailsScreen() {
           </TouchableOpacity>
         )}
 
-        {/* 2. ACCEPTED (Assigned to Me) → Confirm Pickup + Show QR + Track Route */}
-        {isAssignedToMe && isAccepted && (
+        {/* 2. PRE-PICKUP (ACCEPTED / EN_ROUTE_TO_DONOR / ARRIVED_AT_DONOR) */}
+        {isAssignedToMe && isPrePickup && (
           <View style={styles.actionGroup}>
-            <TouchableOpacity
-              style={styles.primaryActionBtn}
-              onPress={handleConfirmPickup}
-              disabled={actionLoading}
-              activeOpacity={0.88}
-            >
-              {actionLoading ? (
-                <ActivityIndicator color="#FFFFFF" />
-              ) : (
-                <>
-                  <CheckCircle2 size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
-                  <Text style={styles.primaryActionText}>Confirm Food Pickup</Text>
-                </>
-              )}
-            </TouchableOpacity>
+            {task?.status === 'ACCEPTED' && (
+              <TouchableOpacity
+                style={styles.primaryActionBtn}
+                onPress={() =>
+                  handleTransition(
+                    volunteerService.startPickupRoute,
+                    'Start Pickup Journey?',
+                    'Confirm you are heading to the donor pickup address.'
+                  )
+                }
+                disabled={actionLoading}
+                activeOpacity={0.88}
+              >
+                {actionLoading ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <>
+                    <Truck size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
+                    <Text style={styles.primaryActionText}>Start Pickup Journey</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            )}
+
+            {task?.status === 'EN_ROUTE_TO_DONOR' && (
+              <TouchableOpacity
+                style={[styles.primaryActionBtn, { backgroundColor: '#7C3AED' }]}
+                onPress={() =>
+                  handleTransition(
+                    volunteerService.arriveAtDonor,
+                    'Arrived at Pickup?',
+                    'Confirm you have arrived at the donor location.'
+                  )
+                }
+                disabled={actionLoading}
+                activeOpacity={0.88}
+              >
+                {actionLoading ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <>
+                    <CheckCircle2 size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
+                    <Text style={styles.primaryActionText}>Arrived at Pickup</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            )}
 
             <TouchableOpacity
-              style={styles.secondaryActionBtn}
-              onPress={loadMissionPass}
-              disabled={qrLoading}
+              style={
+                task?.status === 'ARRIVED_AT_DONOR'
+                  ? styles.primaryActionBtn
+                  : styles.secondaryActionBtn
+              }
+              onPress={() =>
+                router.push({
+                  pathname: '/qr-scanner',
+                  params: { mode: 'PICKUP', taskId: task._id },
+                })
+              }
               activeOpacity={0.88}
             >
-              {qrLoading ? (
-                <ActivityIndicator color={COLORS.primary} />
-              ) : (
-                <>
-                  <QrCode size={18} color={COLORS.primary} style={{ marginRight: 8 }} />
-                  <Text style={styles.secondaryActionText}>Show Pickup Pass (QR)</Text>
-                </>
-              )}
+              <QrCode
+                size={18}
+                color={task?.status === 'ARRIVED_AT_DONOR' ? '#FFFFFF' : COLORS.primary}
+                style={{ marginRight: 8 }}
+              />
+              <Text
+                style={
+                  task?.status === 'ARRIVED_AT_DONOR'
+                    ? styles.primaryActionText
+                    : styles.secondaryActionText
+                }
+              >
+                Scan Donor Pickup QR
+              </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -685,7 +703,7 @@ export default function MissionDetailsScreen() {
               activeOpacity={0.85}
             >
               <Map size={16} color={COLORS.primaryDark} style={{ marginRight: 6 }} />
-              <Text style={styles.tertiaryActionText}>Live Turn-by-Turn Route</Text>
+              <Text style={styles.tertiaryActionText}>Pickup Navigation & Map</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -699,40 +717,57 @@ export default function MissionDetailsScreen() {
           </View>
         )}
 
-        {/* 3. PICKED_UP (Assigned to Me) → Complete Delivery + Show QR + Track Route */}
-        {isAssignedToMe && isPickedUp && (
+        {/* 3. POST-PICKUP (PICKED_UP / IN_TRANSIT / ARRIVED_AT_NGO) */}
+        {isAssignedToMe && isPostPickup && (
           <View style={styles.actionGroup}>
             <TouchableOpacity
               style={styles.primaryActionBtn}
-              onPress={handleCompleteDelivery}
-              disabled={actionLoading}
+              onPress={() =>
+                router.push({ pathname: '/delivery-pass', params: { taskId: task._id } })
+              }
               activeOpacity={0.88}
             >
-              {actionLoading ? (
-                <ActivityIndicator color="#FFFFFF" />
-              ) : (
-                <>
-                  <CheckCircle2 size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
-                  <Text style={styles.primaryActionText}>Complete Delivery</Text>
-                </>
-              )}
+              <QrCode size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
+              <Text style={styles.primaryActionText}>Open Your Delivery Pass</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity
-              style={styles.secondaryActionBtn}
-              onPress={loadMissionPass}
-              disabled={qrLoading}
-              activeOpacity={0.88}
-            >
-              {qrLoading ? (
-                <ActivityIndicator color={COLORS.primary} />
-              ) : (
-                <>
-                  <QrCode size={18} color={COLORS.primary} style={{ marginRight: 8 }} />
-                  <Text style={styles.secondaryActionText}>Show Delivery Pass (QR)</Text>
-                </>
-              )}
-            </TouchableOpacity>
+            {task?.status === 'PICKED_UP' && (
+              <TouchableOpacity
+                style={styles.secondaryActionBtn}
+                onPress={() =>
+                  handleTransition(
+                    volunteerService.startDelivery,
+                    'Start Delivery?',
+                    'Confirm you are on the way to the NGO.'
+                  )
+                }
+                disabled={actionLoading}
+                activeOpacity={0.88}
+              >
+                <Truck size={18} color={COLORS.primary} style={{ marginRight: 8 }} />
+                <Text style={styles.secondaryActionText}>Start Delivery to NGO</Text>
+              </TouchableOpacity>
+            )}
+
+            {task?.status === 'IN_TRANSIT' && (
+              <TouchableOpacity
+                style={[styles.secondaryActionBtn, { borderColor: '#7C3AED' }]}
+                onPress={() =>
+                  handleTransition(
+                    volunteerService.arriveAtNgo,
+                    'Arrived at NGO?',
+                    'Confirm you have arrived at the NGO destination.'
+                  )
+                }
+                disabled={actionLoading}
+                activeOpacity={0.88}
+              >
+                <CheckCircle2 size={18} color="#7C3AED" style={{ marginRight: 8 }} />
+                <Text style={[styles.secondaryActionText, { color: '#7C3AED' }]}>
+                  Arrived at NGO
+                </Text>
+              </TouchableOpacity>
+            )}
 
             <TouchableOpacity
               style={styles.tertiaryActionBtn}
@@ -740,21 +775,34 @@ export default function MissionDetailsScreen() {
               activeOpacity={0.85}
             >
               <Map size={16} color={COLORS.primaryDark} style={{ marginRight: 6 }} />
-              <Text style={styles.tertiaryActionText}>Live Route to NGO</Text>
+              <Text style={styles.tertiaryActionText}>Live Delivery Tracking</Text>
             </TouchableOpacity>
           </View>
         )}
 
-        {/* 4. DELIVERED → Delivery Completed Notice */}
+        {/* 4. DELIVERED → Delivery Completed Notice + Receipt */}
         {isDelivered && (
-          <View style={styles.deliveredNotice}>
-            <CheckCircle2 size={24} color={COLORS.primary} style={{ marginRight: 10 }} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.deliveredNoticeTitle}>Delivery Completed</Text>
-              <Text style={styles.deliveredNoticeText}>
-                Food was verified and delivered on {new Date(task?.deliveredAt || task?.deliveredTime || Date.now()).toLocaleDateString()}.
-              </Text>
+          <View style={styles.actionGroup}>
+            <View style={styles.deliveredNotice}>
+              <CheckCircle2 size={24} color={COLORS.primary} style={{ marginRight: 10 }} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.deliveredNoticeTitle}>Delivery Completed</Text>
+                <Text style={styles.deliveredNoticeText}>
+                  Food was verified by NGO and delivered on{' '}
+                  {new Date(task?.deliveredAt || task?.deliveredTime || Date.now()).toLocaleDateString()}.
+                </Text>
+              </View>
             </View>
+            <TouchableOpacity
+              style={styles.secondaryActionBtn}
+              onPress={() =>
+                router.push({ pathname: '/delivery-confirmed', params: { taskId: task._id } })
+              }
+              activeOpacity={0.88}
+            >
+              <ShieldCheck size={18} color={COLORS.primary} style={{ marginRight: 8 }} />
+              <Text style={styles.secondaryActionText}>View Delivery Receipt</Text>
+            </TouchableOpacity>
           </View>
         )}
 

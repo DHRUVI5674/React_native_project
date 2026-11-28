@@ -98,10 +98,32 @@ const taskSchema = new mongoose.Schema(
       enum: ['PENDING', 'VERIFIED'],
       default: 'PENDING',
     },
+    pickupVerifiedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
     deliveryVerificationStatus: {
       type: String,
       enum: ['PENDING', 'VERIFIED'],
       default: 'PENDING',
+    },
+    deliveryVerifiedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    deliveryPassId: {
+      type: String,
+      default: null,
+    },
+    trackingActive: {
+      type: Boolean,
+      default: false,
+    },
+    impactRecorded: {
+      type: Boolean,
+      default: false,
     },
     lastKnownVolunteerLocation: {
       latitude: { type: Number, default: null },

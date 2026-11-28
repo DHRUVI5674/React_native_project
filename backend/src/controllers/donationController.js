@@ -1,5 +1,6 @@
 const Donation = require('../models/Donation');
 const Request = require('../models/Request');
+const Task = require('../models/Task');
 const { createNotification } = require('../utils/notificationHelper');
 
 // Helper to auto-expire past donations
@@ -190,9 +191,17 @@ const getDonationById = async (req, res, next) => {
       });
     }
 
+    let task = null;
+    if (donation.activeRequest) {
+      task = await Task.findOne({ request: donation.activeRequest._id || donation.activeRequest })
+        .select('_id status pickupVerificationStatus deliveryVerificationStatus trackingActive volunteer deliveryPassId')
+        .lean();
+    }
+
     res.status(200).json({
       success: true,
       donation,
+      task,
     });
   } catch (error) {
     next(error);

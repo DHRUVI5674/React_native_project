@@ -79,8 +79,12 @@ export default function VolunteerMyTasksView() {
   const filteredTasks = useMemo(() => {
     return tasks.filter((t) => {
       if (activeFilter === 'ALL') return true;
-      if (activeFilter === 'PENDING') return ['ACCEPTED', 'ASSIGNED'].includes(t.status);
-      if (activeFilter === 'IN_PROGRESS') return ['PICKED_UP', 'IN_TRANSIT'].includes(t.status);
+      if (activeFilter === 'PENDING') {
+        return ['ASSIGNED', 'ACCEPTED', 'EN_ROUTE_TO_DONOR', 'ARRIVED_AT_DONOR'].includes(t.status);
+      }
+      if (activeFilter === 'IN_PROGRESS') {
+        return ['PICKED_UP', 'IN_TRANSIT', 'ARRIVED_AT_NGO'].includes(t.status);
+      }
       if (activeFilter === 'COMPLETED') return t.status === 'DELIVERED';
       return true;
     });
@@ -172,14 +176,18 @@ export default function VolunteerMyTasksView() {
             const donation = t.donation || {};
             const donorName = donation.donor?.organizationName || donation.donor?.name || 'Local Donor';
             const ngoName = t.recipientContact?.name || t.request?.recipient?.organizationName || 'Community Shelter NGO';
-            const isAccepted = t.status === 'ACCEPTED';
-            const isPickedUp = t.status === 'PICKED_UP';
+            const isPrePickup = ['ACCEPTED', 'EN_ROUTE_TO_DONOR', 'ARRIVED_AT_DONOR'].includes(t.status);
+            const isPickedUp = ['PICKED_UP', 'IN_TRANSIT', 'ARRIVED_AT_NGO'].includes(t.status);
             const isDelivered = t.status === 'DELIVERED';
             const isCancelled = t.status === 'CANCELLED';
 
             const statusLabel =
-              isAccepted
+              t.status === 'ACCEPTED'
                 ? 'ACCEPTED'
+                : t.status === 'EN_ROUTE_TO_DONOR'
+                ? 'EN ROUTE'
+                : t.status === 'ARRIVED_AT_DONOR'
+                ? 'AT PICKUP'
                 : isPickedUp
                 ? 'IN TRANSIT'
                 : isDelivered
@@ -189,7 +197,7 @@ export default function VolunteerMyTasksView() {
                 : t.status;
 
             const statusBg =
-              isAccepted
+              isPrePickup
                 ? '#FEF3C7'
                 : isPickedUp
                 ? '#DBEAFE'
@@ -198,7 +206,7 @@ export default function VolunteerMyTasksView() {
                 : '#F1F5F9';
 
             const statusColor =
-              isAccepted
+              isPrePickup
                 ? '#D97706'
                 : isPickedUp
                 ? '#2563EB'
@@ -318,7 +326,7 @@ export default function VolunteerMyTasksView() {
                     <Text style={styles.detailsBtnText}>Details</Text>
                   </TouchableOpacity>
 
-                  {isAccepted && (
+                  {isPrePickup && (
                     <>
                       <TouchableOpacity
                         style={styles.routeBtn}
@@ -330,10 +338,15 @@ export default function VolunteerMyTasksView() {
 
                       <TouchableOpacity
                         style={styles.qrBtn}
-                        onPress={() => router.push(`/task/${t._id}`)}
+                        onPress={() =>
+                          router.push({
+                            pathname: '/qr-scanner',
+                            params: { mode: 'PICKUP', taskId: t._id },
+                          })
+                        }
                       >
                         <QrCode size={14} color="#FFFFFF" style={{ marginRight: 5 }} />
-                        <Text style={styles.qrBtnText}>Pickup Pass</Text>
+                        <Text style={styles.qrBtnText}>Scan Pickup QR</Text>
                       </TouchableOpacity>
                     </>
                   )}
@@ -350,10 +363,12 @@ export default function VolunteerMyTasksView() {
 
                       <TouchableOpacity
                         style={styles.qrBtn}
-                        onPress={() => router.push(`/task/${t._id}`)}
+                        onPress={() =>
+                          router.push({ pathname: '/delivery-pass', params: { taskId: t._id } })
+                        }
                       >
                         <QrCode size={14} color="#FFFFFF" style={{ marginRight: 5 }} />
-                        <Text style={styles.qrBtnText}>Delivery QR</Text>
+                        <Text style={styles.qrBtnText}>Delivery Pass</Text>
                       </TouchableOpacity>
                     </>
                   )}

@@ -31,11 +31,18 @@ import {
   Bell,
   History,
   Image as ImageIcon,
+  QrCode,
+  ShieldCheck,
+  RefreshCw,
+  Sparkles,
+  Leaf,
 } from 'lucide-react-native';
+import QRCode from 'react-native-qrcode-svg';
 import { Image } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../context/AuthContext';
 import { authService } from '../services/authService';
+import { volunteerService } from '../services/volunteerService';
 import { COLORS, SPACING, RADIUS, SHADOWS } from '../constants/theme';
 import VolunteerHeader from './VolunteerHeader';
 import { useVolunteerDrawer } from '../context/VolunteerDrawerContext';
@@ -45,8 +52,37 @@ export default function VolunteerProfileView() {
   const { user, logout, refreshUser } = useAuth();
   const { openDrawerModal } = useVolunteerDrawer();
 
-  const [activeModal, setActiveModal] = useState(null); // 'edit' | 'password' | 'availability' | 'vehicle'
+  const [activeModal, setActiveModal] = useState(null); // 'edit' | 'password' | 'availability' | 'vehicle' | 'volunteerId'
   const [loading, setLoading] = useState(false);
+  const [volunteerIdData, setVolunteerIdData] = useState(null);
+  const [volunteerIdLoading, setVolunteerIdLoading] = useState(false);
+
+  const handleOpenVolunteerId = async () => {
+    setActiveModal('volunteerId');
+    try {
+      setVolunteerIdLoading(true);
+      const res = await volunteerService.getVolunteerIdQr();
+      setVolunteerIdData(res);
+    } catch (err) {
+      Alert.alert('Error', err.message || 'Could not load your Volunteer Identity QR');
+    } finally {
+      setVolunteerIdLoading(false);
+    }
+  };
+
+  const handleRotateVolunteerId = async () => {
+    try {
+      setVolunteerIdLoading(true);
+      await volunteerService.revokeVolunteerIdQr();
+      const res = await volunteerService.getVolunteerIdQr();
+      setVolunteerIdData(res);
+      Alert.alert('QR Rotated', 'A new secure identity pass token has been generated.');
+    } catch (err) {
+      Alert.alert('Error', err.message || 'Could not rotate identity QR');
+    } finally {
+      setVolunteerIdLoading(false);
+    }
+  };
 
   const [name, setName] = useState(user?.name || 'Aarav Mehta');
   const [phone, setPhone] = useState(user?.phone || '+91 98765 43210');
@@ -209,6 +245,22 @@ export default function VolunteerProfileView() {
 
         {/* Navigation Menu */}
         <View style={styles.whiteCard}>
+          <TouchableOpacity
+            style={styles.menuRow}
+            onPress={handleOpenVolunteerId}
+          >
+            <QrCode size={18} color="#15803D" style={{ marginRight: 12 }} />
+            <Text style={[styles.menuTitle, { fontWeight: '800', color: COLORS.primaryDark, flex: 1 }]}>
+              My Volunteer QR
+            </Text>
+            <View style={{ backgroundColor: '#DCFCE7', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 12, marginRight: 8 }}>
+              <Text style={{ fontSize: 10, fontWeight: '800', color: '#15803D' }}>ID PASS</Text>
+            </View>
+            <ChevronRight size={17} color={COLORS.textMuted} />
+          </TouchableOpacity>
+
+          <View style={styles.divider} />
+
           <TouchableOpacity
             style={styles.menuRow}
             onPress={() => router.push('/(tabs)/activity')}
@@ -405,6 +457,99 @@ export default function VolunteerProfileView() {
             <TouchableOpacity style={styles.saveBtn} onPress={handleChangePassword} disabled={loading}>
               {loading ? <ActivityIndicator color="#FFF" /> : <Text style={styles.saveText}>Update Password</Text>}
             </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Volunteer Identity QR Modal */}
+      <Modal visible={activeModal === 'volunteerId'} transparent animationType="slide">
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalSheet, { maxHeight: '90%' }]}>
+            <View style={styles.sheetHeader}>
+              <View>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Leaf size={14} color={COLORS.primary} style={{ marginRight: 5 }} />
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.primaryDark, letterSpacing: 0.5 }}>
+                    BHOJANSEVA IDENTITY
+                  </Text>
+                </View>
+                <Text style={styles.sheetTitle}>My Volunteer QR</Text>
+              </View>
+              <TouchableOpacity onPress={() => setActiveModal(null)}>
+                <X size={20} color={COLORS.textPrimary} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ alignItems: 'center', paddingVertical: 6 }}>
+              {/* Profile Card */}
+              <View style={styles.volIdCard}>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <View style={styles.volIdAvatarCircle}>
+                    <ShieldCheck size={26} color={COLORS.primary} />
+                  </View>
+                  <View style={{ flex: 1, marginLeft: 12 }}>
+                    <Text style={styles.volIdName}>{user?.name || 'BhojanSeva Volunteer'}</Text>
+                    <View style={styles.volIdBadgeRow}>
+                      <Sparkles size={12} color="#15803D" style={{ marginRight: 4 }} />
+                      <Text style={styles.volIdBadgeText}>Certified Volunteer</Text>
+                    </View>
+                  </View>
+                </View>
+
+                <View style={styles.volIdDivider} />
+
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text style={styles.volIdMetaLabel}>Volunteer ID</Text>
+                  <Text style={styles.volIdMetaVal}>
+                    {volunteerIdData?.volunteer?.publicId || `BS-VOL-${(user?._id || '000000').slice(-6).toUpperCase()}`}
+                  </Text>
+                </View>
+
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+                  <Text style={styles.volIdMetaLabel}>Status</Text>
+                  <Text style={[styles.volIdMetaVal, { color: '#15803D' }]}>Active & Verified</Text>
+                </View>
+              </View>
+
+              {/* QR Code Container */}
+              <View style={styles.volIdQrBox}>
+                {volunteerIdLoading ? (
+                  <ActivityIndicator size="large" color={COLORS.primary} />
+                ) : volunteerIdData?.qrPayload ? (
+                  <QRCode
+                    value={volunteerIdData.qrPayload}
+                    size={190}
+                    color="#0F172A"
+                    backgroundColor="#FFFFFF"
+                  />
+                ) : (
+                  <ActivityIndicator size="large" color={COLORS.primary} />
+                )}
+              </View>
+
+              <Text style={styles.volIdNotice}>
+                Show this QR to Food Donors or NGOs to verify your official volunteer registration.
+              </Text>
+
+              <Text style={styles.volIdDisclaimer}>
+                🔒 Secure single-user token. Contains no passwords, JWT credentials, or private phone numbers.
+              </Text>
+
+              <TouchableOpacity
+                style={styles.volIdRotateBtn}
+                onPress={handleRotateVolunteerId}
+                disabled={volunteerIdLoading}
+              >
+                <RefreshCw size={14} color={COLORS.primaryDark} style={{ marginRight: 6 }} />
+                <Text style={styles.volIdRotateText}>
+                  {volunteerIdLoading ? 'Rotating...' : 'Rotate Identity Token'}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity style={styles.saveBtn} onPress={() => setActiveModal(null)}>
+                <Text style={styles.saveText}>Close</Text>
+              </TouchableOpacity>
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -753,5 +898,98 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '600',
     marginBottom: 6,
+  },
+  volIdCard: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 16,
+    padding: 14,
+    width: '100%',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginBottom: 12,
+  },
+  volIdAvatarCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#DCFCE7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  volIdName: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  volIdBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 2,
+  },
+  volIdBadgeText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#15803D',
+  },
+  volIdDivider: {
+    height: 1,
+    backgroundColor: '#E2E8F0',
+    marginVertical: 10,
+  },
+  volIdMetaLabel: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    fontWeight: '600',
+  },
+  volIdMetaVal: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  volIdQrBox: {
+    padding: 14,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: '#DCFCE7',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 3,
+    marginVertical: 6,
+  },
+  volIdNotice: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    marginTop: 10,
+    lineHeight: 18,
+    paddingHorizontal: 12,
+  },
+  volIdDisclaimer: {
+    fontSize: 11,
+    color: COLORS.textMuted,
+    textAlign: 'center',
+    marginTop: 6,
+    lineHeight: 16,
+    paddingHorizontal: 12,
+  },
+  volIdRotateBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#DCFCE7',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: RADIUS.full,
+    marginTop: 12,
+    marginBottom: 6,
+  },
+  volIdRotateText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: COLORS.primaryDark,
   },
 });

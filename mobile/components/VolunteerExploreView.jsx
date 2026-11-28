@@ -421,7 +421,7 @@ export default function VolunteerExploreView() {
                 <View style={styles.confirmNoticeBox}>
                   <ShieldCheck size={18} color={COLORS.primary} style={{ marginRight: 8 }} />
                   <Text style={styles.confirmNoticeText}>
-                    Upon acceptance, your secure Pickup Pass QR code will be generated immediately.
+                    Upon acceptance, head to the donor pickup address and scan their Pickup QR upon arrival.
                   </Text>
                 </View>
 

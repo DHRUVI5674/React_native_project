@@ -1,6 +1,7 @@
 const Request = require('../models/Request');
 const Donation = require('../models/Donation');
 const Task = require('../models/Task');
+const User = require('../models/User');
 const { createNotification } = require('../utils/notificationHelper');
 
 // @desc    Create a food request
@@ -107,15 +108,29 @@ const getMyRequests = async (req, res, next) => {
     const requests = await Request.find({ recipient: req.user._id })
       .populate({
         path: 'donation',
-        populate: { path: 'donor', select: 'name organizationName phone email address' },
+        populate: { path: 'donor', select: 'name organizationName phone email address location' },
       })
-      .populate('assignedVolunteer', 'name phone email availabilityStatus')
-      .sort({ createdAt: -1 });
+      .populate('assignedVolunteer', 'name phone email avatar availabilityStatus')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const reqIds = requests.map((r) => r._id);
+    const tasks = await Task.find({ request: { $in: reqIds } })
+      .select('_id request status pickupVerificationStatus deliveryVerificationStatus trackingActive lastKnownVolunteerLocation volunteer')
+      .lean();
+    const taskByReq = {};
+    tasks.forEach((t) => {
+      taskByReq[t.request.toString()] = t;
+    });
+    const enriched = requests.map((r) => ({
+      ...r,
+      task: taskByReq[r._id.toString()] || null,
+    }));
 
     res.status(200).json({
       success: true,
-      count: requests.length,
-      requests,
+      count: enriched.length,
+      requests: enriched,
     });
   } catch (error) {
     next(error);
@@ -133,14 +148,28 @@ const getIncomingRequests = async (req, res, next) => {
 
     const requests = await Request.find({ donation: { $in: donationIds } })
       .populate('donation')
-      .populate('recipient', 'name organizationName phone email address')
-      .populate('assignedVolunteer', 'name phone')
-      .sort({ createdAt: -1 });
+      .populate('recipient', 'name organizationName phone email address location')
+      .populate('assignedVolunteer', 'name phone avatar')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const reqIds = requests.map((r) => r._id);
+    const tasks = await Task.find({ request: { $in: reqIds } })
+      .select('_id request status pickupVerificationStatus deliveryVerificationStatus trackingActive volunteer')
+      .lean();
+    const taskByReq = {};
+    tasks.forEach((t) => {
+      taskByReq[t.request.toString()] = t;
+    });
+    const enriched = requests.map((r) => ({
+      ...r,
+      task: taskByReq[r._id.toString()] || null,
+    }));
 
     res.status(200).json({
       success: true,
-      count: requests.length,
-      requests,
+      count: enriched.length,
+      requests: enriched,
     });
   } catch (error) {
     next(error);
@@ -220,25 +249,62 @@ const updateRequestStatus = async (req, res, next) => {
       await donation.save();
 
       // Idempotency: only create Task if one does not already exist for this request
-      const existingTask = await Task.findOne({ request: request._id });
-      if (!existingTask) {
-        await Task.create({
-          donation: donation._id,
-          request: request._id,
-          pickupAddress: donation.pickupAddress,
-          pickupCoordinates: donation.location?.coordinates || null,
-          deliveryAddress: request.deliveryAddress || request.recipient.address || 'Address provided at pickup',
-          status: 'ASSIGNED',
-          notes: `Pickup from ${donation.donor.name} -> Deliver to ${request.recipient.name}. ${donorNotes || ''}`,
-          donorContact: {
-            name: donation.donor.name,
-            phone: donation.donor.phone,
-          },
-          recipientContact: {
-            name: request.recipient.name,
-            phone: request.recipient.phone,
-          },
-        });
+      let task = await Task.findOne({ request: request._id });
+      if (!task) {
+        const recipCoords = request.recipient?.location?.coordinates;
+        const validRecipCoords =
+          Array.isArray(recipCoords) &&
+          recipCoords.length === 2 &&
+          (recipCoords[0] !== 0 || recipCoords[1] !== 0)
+            ? recipCoords
+            : null;
+
+        try {
+          task = await Task.create({
+            donation: donation._id,
+            request: request._id,
+            pickupAddress: donation.pickupAddress,
+            pickupCoordinates: donation.location?.coordinates || null,
+            deliveryAddress: request.deliveryAddress || request.recipient.address || 'Address provided at pickup',
+            deliveryCoordinates: validRecipCoords,
+            status: 'ASSIGNED',
+            notes: `Pickup from ${donation.donor.name} -> Deliver to ${request.recipient.name}. ${donorNotes || ''}`,
+            donorContact: {
+              name: donation.donor.name,
+              phone: donation.donor.phone,
+            },
+            recipientContact: {
+              name: request.recipient.name,
+              phone: request.recipient.phone,
+            },
+          });
+
+          // Notify available volunteers (non-blocking)
+          User.find({ role: 'volunteer', isActive: true, availabilityStatus: { $ne: 'offline' } })
+            .select('_id')
+            .limit(20)
+            .then((vols) => {
+              vols.forEach((v) => {
+                createNotification({
+                  recipient: v._id,
+                  sender: req.user._id,
+                  title: 'New Delivery Mission Available!',
+                  message: `"${donation.title}" needs pickup from ${donation.pickupAddress}.`,
+                  type: 'TASK_AVAILABLE',
+                  relatedDonation: donation._id,
+                  relatedRequest: request._id,
+                  relatedTask: task._id,
+                }).catch(() => {});
+              });
+            })
+            .catch(() => {});
+        } catch (dupErr) {
+          if (dupErr.code === 11000) {
+            task = await Task.findOne({ request: request._id });
+          } else {
+            throw dupErr;
+          }
+        }
       }
 
       // Notify Recipient
@@ -246,16 +312,18 @@ const updateRequestStatus = async (req, res, next) => {
         recipient: request.recipient._id,
         sender: req.user._id,
         title: 'Request Accepted! 🎉',
-        message: `Your request for "${donation.title}" was accepted! Delivery task has been assigned for pickup.`,
+        message: `Your request for "${donation.title}" was accepted! Delivery task has been created for volunteer pickup.`,
         type: 'REQUEST_ACCEPTED',
         relatedDonation: donation._id,
         relatedRequest: request._id,
+        relatedTask: task?._id || null,
       });
 
       return res.status(200).json({
         success: true,
         message: 'Request accepted successfully. Delivery task has been created.',
         request,
+        task,
       });
     } else if (status === 'REJECTED') {
       request.status = 'REJECTED';

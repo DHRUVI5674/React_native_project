@@ -32,6 +32,7 @@ import {
   Lock,
   Mail,
   Check,
+  QrCode,
 } from 'lucide-react-native';
 import { useAuth } from '../context/AuthContext';
 import { useDonorDrawer } from '../context/DonorDrawerContext';
@@ -257,6 +258,23 @@ export default function DonorProfileView() {
               <Text style={styles.menuLabel}>Notification Preferences</Text>
             </View>
             <ChevronRight size={18} color={COLORS.textMuted} />
+          </TouchableOpacity>
+
+          <View style={styles.menuDivider} />
+
+          <TouchableOpacity
+            style={styles.menuItem}
+            onPress={() => router.push({ pathname: '/qr-scanner', params: { mode: 'VOLUNTEER_ID' } })}
+            activeOpacity={0.7}
+          >
+            <View style={[styles.menuIconBox, { backgroundColor: '#DCFCE7' }]}>
+              <QrCode size={19} color={COLORS.primaryDark} />
+            </View>
+            <View style={styles.menuTextCol}>
+              <Text style={[styles.menuLabel, { color: COLORS.primaryDark, fontWeight: '700' }]}>Verify Volunteer Identity</Text>
+              <Text style={styles.previewSubtext}>Scan volunteer QR badge before food handover</Text>
+            </View>
+            <ChevronRight size={18} color={COLORS.primaryDark} />
           </TouchableOpacity>
 
           <View style={styles.menuDivider} />

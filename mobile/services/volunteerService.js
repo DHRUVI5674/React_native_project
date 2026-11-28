@@ -43,12 +43,35 @@ export const volunteerService = {
   // ─── QR Passes ─────────────────────────────────────────────────────────────
   // Donor fetches their pickup QR (displayed on donor's screen for volunteer to see)
   async getDonorPickupQr(taskId) {
-    return await api.get(`/volunteer/tasks/${taskId}/donor-qr`);
+    try {
+      return await api.post(`/qr/tasks/${taskId}/pickup/generate`);
+    } catch (_) {
+      return await api.get(`/volunteer/tasks/${taskId}/donor-qr`);
+    }
   },
 
   // Volunteer fetches their delivery QR (shown to NGO for scanning)
   async getDeliveryQr(taskId) {
-    return await api.get(`/volunteer/tasks/${taskId}/delivery-qr`);
+    try {
+      return await api.get(`/qr/tasks/${taskId}/delivery`);
+    } catch (_) {
+      return await api.get(`/volunteer/tasks/${taskId}/delivery-qr`);
+    }
+  },
+
+  // Volunteer Identity QR: Volunteer gets their identity QR
+  async getVolunteerIdQr() {
+    return await api.get('/qr/volunteer-id');
+  },
+
+  // Volunteer Identity QR: Volunteer revokes their identity QR
+  async revokeVolunteerIdQr() {
+    return await api.post('/qr/volunteer-id/revoke');
+  },
+
+  // Volunteer Identity QR: Donor or NGO verifies volunteer identity
+  async verifyVolunteerId(token, extra = {}) {
+    return await api.post('/qr/volunteer-id/verify', { token, ...extra });
   },
 
   // Legacy combined mission-pass (backward compatibility)
@@ -61,13 +84,13 @@ export const volunteerService = {
     return await api.post(`/qr/tasks/${taskId}/regenerate`, { purpose });
   },
 
-  // ─── QR Verification (called by Donor and NGO QR scanners) ─────────────────
-  async verifyPickupQr(token, taskId) {
-    return await api.post('/qr/pickup/verify', { token, taskId });
+  // ─── QR Verification (called by Volunteer for Pickup and NGO for Delivery) ─
+  async verifyPickupQr(token, taskId, extra = {}) {
+    return await api.post('/qr/pickup/verify', { token, taskId, ...extra });
   },
 
-  async verifyDeliveryQr(token, taskId) {
-    return await api.post('/qr/delivery/verify', { token, taskId });
+  async verifyDeliveryQr(token, taskId, extra = {}) {
+    return await api.post('/qr/delivery/verify', { token, taskId, ...extra });
   },
 
   async getQrStatus(taskId) {

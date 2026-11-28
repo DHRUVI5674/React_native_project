@@ -5,17 +5,38 @@ const qrTokenSchema = new mongoose.Schema(
     task: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Task',
-      required: true,
+      required: function () {
+        return this.purpose === 'PICKUP' || this.purpose === 'DELIVERY';
+      },
       index: true,
+      default: null,
+    },
+    donation: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Donation',
+      default: null,
+    },
+    request: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Request',
+      default: null,
     },
     tokenHash: {
       type: String,
       required: true,
       index: true,
     },
+    encryptedToken: {
+      type: String,
+      default: null,
+    },
+    passId: {
+      type: String,
+      default: null,
+    },
     purpose: {
       type: String,
-      enum: ['PICKUP', 'DELIVERY'],
+      enum: ['PICKUP', 'DELIVERY', 'VOLUNTEER_ID'],
       required: true,
     },
     issuedTo: {
@@ -54,5 +75,6 @@ const qrTokenSchema = new mongoose.Schema(
 );
 
 qrTokenSchema.index({ task: 1, purpose: 1, status: 1 });
+qrTokenSchema.index({ issuedTo: 1, purpose: 1, status: 1 });
 
 module.exports = mongoose.model('QrToken', qrTokenSchema);

@@ -34,8 +34,11 @@ import {
   Eye,
   Check,
   Package,
+  QrCode,
 } from 'lucide-react-native';
+import QRCode from 'react-native-qrcode-svg';
 import { requestService } from '../services/requestService';
+import { volunteerService } from '../services/volunteerService';
 import { COLORS, SPACING, RADIUS, SHADOWS } from '../constants/theme';
 import DonorHeader from './DonorHeader';
 
@@ -67,6 +70,101 @@ export default function DonorIncomingRequestsView() {
   const [isProposeModalOpen, setIsProposeModalOpen] = useState(false);
   const [proposeRequestId, setProposeRequestId] = useState(null);
   const [proposedTimeText, setProposedTimeText] = useState('');
+
+  // Pickup QR Modal state
+  const [pickupQrModal, setPickupQrModal] = useState({
+    visible: false,
+    loading: false,
+    qrPayload: '',
+    passId: '',
+    taskId: '',
+    foodTitle: '',
+    quantity: '',
+    unit: '',
+    ngoName: '',
+    volunteerName: '',
+    expiresAt: null,
+    timeLeft: '',
+    verified: false,
+  });
+
+  const handleShowPickupQr = async (req) => {
+    const tid = req?.task?._id;
+    if (!tid) {
+      Alert.alert('Not Ready', 'A delivery task has not been assigned yet.');
+      return;
+    }
+    const q = req.requestedQuantity || req.donation?.quantity || '';
+    const u = req.donation?.unit || 'servings';
+    const ngo = req.recipient?.organizationName || req.recipient?.name || 'Recipient NGO';
+    const vol = req.assignedVolunteer?.name || req.task?.volunteer?.name || 'Assigned Volunteer';
+
+    setPickupQrModal({
+      visible: true,
+      loading: true,
+      qrPayload: '',
+      passId: '',
+      taskId: tid,
+      foodTitle: req.donation?.title || 'Food Donation',
+      quantity: q,
+      unit: u,
+      ngoName: ngo,
+      volunteerName: vol,
+      expiresAt: null,
+      timeLeft: 'Calculating validity...',
+      verified: false,
+    });
+    try {
+      const res = await volunteerService.getDonorPickupQr(tid);
+      setPickupQrModal((prev) => ({
+        ...prev,
+        loading: false,
+        qrPayload: res?.qrPayload || '',
+        passId: res?.passId || '',
+        expiresAt: res?.expiresAt || null,
+      }));
+    } catch (err) {
+      setPickupQrModal((prev) => ({ ...prev, visible: false, loading: false }));
+      Alert.alert('Pickup QR Error', err.message || 'Could not load Pickup QR.');
+    }
+  };
+
+  // Live countdown timer for Pickup QR expiry
+  useEffect(() => {
+    if (!pickupQrModal.visible || !pickupQrModal.expiresAt) return;
+    const updateCountdown = () => {
+      const diffMs = new Date(pickupQrModal.expiresAt) - new Date();
+      if (diffMs <= 0) {
+        setPickupQrModal((p) => ({ ...p, timeLeft: 'Expired — Please refresh' }));
+        return;
+      }
+      const diffHrs = Math.floor(diffMs / (1000 * 60 * 60));
+      const diffMins = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
+      const diffSecs = Math.floor((diffMs % (1000 * 60)) / 1000);
+      setPickupQrModal((p) => ({
+        ...p,
+        timeLeft: `Expires in ${diffHrs}h ${diffMins}m ${diffSecs}s`,
+      }));
+    };
+    updateCountdown();
+    const timer = setInterval(updateCountdown, 1000);
+    return () => clearInterval(timer);
+  }, [pickupQrModal.visible, pickupQrModal.expiresAt]);
+
+  useEffect(() => {
+    if (!pickupQrModal.visible || !pickupQrModal.taskId || pickupQrModal.verified) return;
+    const interval = setInterval(async () => {
+      try {
+        const res = await volunteerService.getQrStatus(pickupQrModal.taskId);
+        if (res?.pickupVerificationStatus === 'VERIFIED') {
+          setPickupQrModal((prev) => ({ ...prev, verified: true }));
+          fetchRequests();
+          clearInterval(interval);
+        }
+      } catch (_) {}
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [pickupQrModal.visible, pickupQrModal.taskId, pickupQrModal.verified, fetchRequests]);
 
   const fetchRequests = useCallback(async () => {
     try {
@@ -382,6 +480,32 @@ export default function DonorIncomingRequestsView() {
                     <Text style={styles.contactBtnText}>Contact</Text>
                   </TouchableOpacity>
 
+                  {req.task?._id &&
+                    ['ACCEPTED', 'EN_ROUTE_TO_DONOR', 'ARRIVED_AT_DONOR'].includes(req.task?.status) && (
+                      <>
+                        <TouchableOpacity
+                          style={[styles.detailsBtn, { borderColor: COLORS.primaryDark, backgroundColor: '#F0FDF4' }]}
+                          onPress={() =>
+                            router.push({
+                              pathname: '/qr-scanner',
+                              params: { mode: 'VOLUNTEER_ID' },
+                            })
+                          }
+                        >
+                          <ShieldCheck size={14} color={COLORS.primaryDark} style={{ marginRight: 4 }} />
+                          <Text style={[styles.detailsBtnText, { color: COLORS.primaryDark, fontWeight: '700' }]}>Verify Volunteer</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={styles.acceptBtn}
+                          onPress={() => handleShowPickupQr(req)}
+                        >
+                          <QrCode size={14} color="#FFFFFF" style={{ marginRight: 5 }} />
+                          <Text style={styles.acceptBtnText}>Show Pickup QR</Text>
+                        </TouchableOpacity>
+                      </>
+                    )}
+
                   {isPending && (
                     <>
                       <TouchableOpacity
@@ -567,6 +691,135 @@ export default function DonorIncomingRequestsView() {
                 )}
               </TouchableOpacity>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* PICKUP QR MODAL */}
+      <Modal
+        visible={pickupQrModal.visible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPickupQrModal((p) => ({ ...p, visible: false }))}
+      >
+        <View style={styles.backdrop}>
+          <View style={[styles.proposeModalSheet, { alignItems: 'center', maxHeight: '90%' }]}>
+            <View style={[styles.proposeModalHeader, { width: '100%' }]}>
+              <View>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Leaf size={14} color={COLORS.primary} style={{ marginRight: 5 }} />
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.primaryDark, letterSpacing: 0.5 }}>
+                    BHOJANSEVA PASS
+                  </Text>
+                </View>
+                <Text style={styles.proposeModalTitle}>Pickup Verification</Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setPickupQrModal((p) => ({ ...p, visible: false }))}
+              >
+                <X size={20} color={COLORS.textPrimary} />
+              </TouchableOpacity>
+            </View>
+
+            {pickupQrModal.verified ? (
+              <View style={{ alignItems: 'center', paddingVertical: 24 }}>
+                <View style={[styles.emptyIconCircle, { backgroundColor: '#DCFCE7', width: 68, height: 68 }]}>
+                  <CheckCircle2 size={40} color={COLORS.primary} />
+                </View>
+                <Text style={[styles.proposeModalTitle, { marginTop: 12, color: COLORS.primaryDark }]}>
+                  Pickup Verified! ✓
+                </Text>
+                <Text style={[styles.proposeModalSub, { textAlign: 'center', marginTop: 6, paddingHorizontal: 16 }]}>
+                  The volunteer has verified food collection. The food is now safely in transit to the NGO.
+                </Text>
+                <TouchableOpacity
+                  style={[styles.proposeSubmitBtn, { marginTop: 18, paddingHorizontal: 36 }]}
+                  onPress={() => setPickupQrModal((p) => ({ ...p, visible: false }))}
+                >
+                  <Text style={styles.proposeSubmitText}>Close</Text>
+                </TouchableOpacity>
+              </View>
+            ) : pickupQrModal.loading ? (
+              <View style={{ paddingVertical: 40, alignItems: 'center' }}>
+                <ActivityIndicator size="large" color={COLORS.primary} />
+                <Text style={{ marginTop: 10, color: COLORS.textSecondary, fontSize: 13 }}>
+                  Generating secure Pickup QR...
+                </Text>
+              </View>
+            ) : (
+              <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ alignItems: 'center', width: '100%', paddingVertical: 4 }}>
+                {/* Mission Summary Card */}
+                <View style={styles.donorQrSummaryCard}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                    <Text style={styles.donorQrFoodTitle} numberOfLines={1}>
+                      {pickupQrModal.foodTitle}
+                    </Text>
+                    <View style={styles.donorQrStatusPill}>
+                      <Text style={styles.donorQrStatusText}>Awaiting Volunteer Scan</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.donorQrDetailRow}>
+                    <Text style={styles.donorQrDetailLabel}>Quantity</Text>
+                    <Text style={styles.donorQrDetailVal}>
+                      {pickupQrModal.quantity} {pickupQrModal.unit}
+                    </Text>
+                  </View>
+
+                  <View style={styles.donorQrDetailRow}>
+                    <Text style={styles.donorQrDetailLabel}>Recipient NGO</Text>
+                    <Text style={styles.donorQrDetailVal}>{pickupQrModal.ngoName}</Text>
+                  </View>
+
+                  <View style={styles.donorQrDetailRow}>
+                    <Text style={styles.donorQrDetailLabel}>Assigned Volunteer</Text>
+                    <Text style={[styles.donorQrDetailVal, { color: COLORS.primaryDark, fontWeight: '800' }]}>
+                      {pickupQrModal.volunteerName}
+                    </Text>
+                  </View>
+
+                  <View style={styles.donorQrDetailRow}>
+                    <Text style={styles.donorQrDetailLabel}>Task ID</Text>
+                    <Text style={styles.donorQrDetailVal}>
+                      #{pickupQrModal.taskId?.slice(-6)?.toUpperCase()}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* QR Code Frame */}
+                <View style={styles.donorQrBox}>
+                  {pickupQrModal.qrPayload ? (
+                    <QRCode
+                      value={pickupQrModal.qrPayload}
+                      size={185}
+                      color="#0F172A"
+                      backgroundColor="#FFFFFF"
+                    />
+                  ) : (
+                    <ActivityIndicator size="large" color={COLORS.primary} />
+                  )}
+                </View>
+
+                {/* Expiry countdown display */}
+                <View style={styles.donorQrExpiryRow}>
+                  <Clock size={13} color="#D97706" style={{ marginRight: 5 }} />
+                  <Text style={styles.donorQrExpiryText}>
+                    {pickupQrModal.timeLeft || 'Valid for pickup today'}
+                  </Text>
+                </View>
+
+                <Text style={styles.donorQrNote}>
+                  Present this QR to the assigned volunteer upon arrival to verify food handover.
+                </Text>
+
+                <TouchableOpacity
+                  style={styles.donorQrCloseBtn}
+                  onPress={() => setPickupQrModal((p) => ({ ...p, visible: false }))}
+                >
+                  <Text style={styles.donorQrCloseText}>Close</Text>
+                </TouchableOpacity>
+              </ScrollView>
+            )}
           </View>
         </View>
       </Modal>
@@ -1029,5 +1282,100 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#FFFFFF',
     fontWeight: '700',
+  },
+  donorQrSummaryCard: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 16,
+    padding: 14,
+    width: '100%',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginBottom: 12,
+  },
+  donorQrFoodTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+    flex: 1,
+    marginRight: 8,
+  },
+  donorQrStatusPill: {
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: RADIUS.full,
+  },
+  donorQrStatusText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#B45309',
+  },
+  donorQrDetailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 6,
+  },
+  donorQrDetailLabel: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    fontWeight: '600',
+  },
+  donorQrDetailVal: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  donorQrBox: {
+    padding: 14,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: '#DCFCE7',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  donorQrExpiryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFBEB',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADIUS.full,
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  donorQrExpiryText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#B45309',
+  },
+  donorQrNote: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    marginTop: 10,
+    lineHeight: 18,
+    paddingHorizontal: 16,
+  },
+  donorQrCloseBtn: {
+    backgroundColor: COLORS.primaryDark,
+    borderRadius: RADIUS.full,
+    paddingVertical: 12,
+    paddingHorizontal: 36,
+    alignItems: 'center',
+    marginTop: 14,
+    width: '90%',
+  },
+  donorQrCloseText: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontWeight: '800',
   },
 });

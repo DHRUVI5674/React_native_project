@@ -21,6 +21,9 @@ import {
   PackageCheck,
   AlertCircle,
   Utensils,
+  QrCode,
+  Navigation,
+  ShieldCheck,
 } from 'lucide-react-native';
 import { requestService } from '../services/requestService';
 import { COLORS, SPACING, RADIUS, SHADOWS } from '../constants/theme';
@@ -321,6 +324,52 @@ export default function NgoRequestsView() {
                       <Text style={styles.cancelText}>Cancel</Text>
                     </TouchableOpacity>
                   )}
+
+                  {req.task?._id &&
+                    ['ACCEPTED', 'EN_ROUTE_TO_DONOR', 'ARRIVED_AT_DONOR', 'PICKED_UP', 'IN_TRANSIT', 'ARRIVED_AT_NGO'].includes(
+                      req.task?.status
+                    ) && (
+                      <TouchableOpacity
+                        style={[styles.viewBtn, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE', borderWidth: 1, flexDirection: 'row', alignItems: 'center' }]}
+                        onPress={() =>
+                          router.push({ pathname: '/route-tracking', params: { taskId: req.task._id } })
+                        }
+                      >
+                        <Navigation size={13} color="#2563EB" style={{ marginRight: 4 }} />
+                        <Text style={[styles.viewBtnText, { color: '#2563EB' }]}>Track Live</Text>
+                      </TouchableOpacity>
+                    )}
+
+                  {req.task?._id &&
+                    ['PICKED_UP', 'IN_TRANSIT', 'ARRIVED_AT_NGO'].includes(req.task?.status) && (
+                      <>
+                        <TouchableOpacity
+                          style={[styles.viewBtn, { backgroundColor: '#F0FDF4', borderColor: COLORS.primary, borderWidth: 1, flexDirection: 'row', alignItems: 'center' }]}
+                          onPress={() =>
+                            router.push({
+                              pathname: '/qr-scanner',
+                              params: { mode: 'VOLUNTEER_ID' },
+                            })
+                          }
+                        >
+                          <ShieldCheck size={13} color={COLORS.primary} style={{ marginRight: 4 }} />
+                          <Text style={[styles.viewBtnText, { color: COLORS.primary, fontWeight: '700' }]}>Verify ID</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={[styles.viewBtn, { backgroundColor: COLORS.primary, flexDirection: 'row', alignItems: 'center' }]}
+                          onPress={() =>
+                            router.push({
+                              pathname: '/qr-scanner',
+                              params: { mode: 'DELIVERY', taskId: req.task._id },
+                            })
+                          }
+                        >
+                          <QrCode size={13} color="#FFFFFF" style={{ marginRight: 4 }} />
+                          <Text style={[styles.viewBtnText, { color: '#FFFFFF' }]}>Scan Delivery Pass</Text>
+                        </TouchableOpacity>
+                      </>
+                    )}
 
                   <TouchableOpacity
                     style={styles.viewBtn}

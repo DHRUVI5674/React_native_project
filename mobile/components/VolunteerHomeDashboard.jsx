@@ -77,26 +77,15 @@ export default function VolunteerHomeDashboard() {
   };
 
   const activeMissions = myTasks.filter((t) =>
-    ['ACCEPTED', 'PICKED_UP'].includes(t.status)
+    ['ACCEPTED', 'EN_ROUTE_TO_DONOR', 'ARRIVED_AT_DONOR', 'PICKED_UP', 'IN_TRANSIT', 'ARRIVED_AT_NGO'].includes(t.status)
   );
   const currentActiveMission = activeMissions.length > 0 ? activeMissions[0] : null;
 
   const completedTasks = myTasks.filter((t) => t.status === 'DELIVERED');
-  const mealsDelivered =
-    stats?.totalDelivered ||
-    completedTasks.reduce((sum, t) => sum + (t.donation?.peopleServed || 15), 0) ||
-    250;
-  const foodRescuedKg =
-    stats?.totalKg ||
-    completedTasks.reduce(
-      (sum, t) => sum + (t.donation?.unit === 'kg' ? t.donation?.quantity || 5 : 6),
-      0
-    ) ||
-    120;
   const peopleHelped =
-    stats?.peopleHelped ||
-    completedTasks.reduce((sum, t) => sum + (t.donation?.peopleServed || 15), 0) ||
-    250;
+    stats?.peopleHelped ??
+    completedTasks.reduce((sum, t) => sum + (t.donation?.peopleServed || 0), 0);
+  const totalKm = stats?.totalKm ?? 0;
 
   return (
     <View style={styles.container}>
@@ -163,7 +152,7 @@ export default function VolunteerHomeDashboard() {
                 <View style={[styles.statIconBox, { backgroundColor: '#DCFCE7' }]}>
                   <Utensils size={18} color="#15803D" />
                 </View>
-                <Text style={styles.statValue}>{myTasks.length || 12}</Text>
+                <Text style={styles.statValue}>{myTasks.length}</Text>
                 <Text style={styles.statLabel}>Tasks</Text>
               </View>
 
@@ -171,7 +160,7 @@ export default function VolunteerHomeDashboard() {
                 <View style={[styles.statIconBox, { backgroundColor: '#DCFCE7' }]}>
                   <CheckCircle2 size={18} color="#15803D" />
                 </View>
-                <Text style={styles.statValue}>{completedTasks.length || 8}</Text>
+                <Text style={styles.statValue}>{completedTasks.length}</Text>
                 <Text style={styles.statLabel}>Completed</Text>
               </View>
 
@@ -179,7 +168,7 @@ export default function VolunteerHomeDashboard() {
                 <View style={[styles.statIconBox, { backgroundColor: '#DCFCE7' }]}>
                   <Users size={18} color="#15803D" />
                 </View>
-                <Text style={styles.statValue}>{peopleHelped}+</Text>
+                <Text style={styles.statValue}>{peopleHelped}</Text>
                 <Text style={styles.statLabel}>Meals Helped</Text>
               </View>
 
@@ -187,7 +176,7 @@ export default function VolunteerHomeDashboard() {
                 <View style={[styles.statIconBox, { backgroundColor: '#DCFCE7' }]}>
                   <MapPin size={18} color="#15803D" />
                 </View>
-                <Text style={styles.statValue}>{foodRescuedKg} km</Text>
+                <Text style={styles.statValue}>{totalKm} km</Text>
                 <Text style={styles.statLabel}>Travelled</Text>
               </View>
             </View>
@@ -222,12 +211,12 @@ export default function VolunteerHomeDashboard() {
                     />
                     <View style={{ flex: 1, marginLeft: 12 }}>
                       <View style={styles.missionTitleHeader}>
-                        <Text style={styles.missionFoodTitle}>Food Pickup</Text>
+                        <Text style={styles.missionFoodTitle} numberOfLines={1}>
+                          {currentActiveMission.donation?.title || 'Food Rescue'}
+                        </Text>
                         <View style={styles.onTheWayPill}>
                           <Text style={styles.onTheWayText}>
-                            {currentActiveMission.status === 'PICKED_UP'
-                              ? 'On the Way'
-                              : 'Accepted'}
+                            {currentActiveMission.status.replace(/_/g, ' ')}
                           </Text>
                         </View>
                       </View>
@@ -235,15 +224,19 @@ export default function VolunteerHomeDashboard() {
                         from{' '}
                         {currentActiveMission.donation?.donor?.organizationName ||
                           currentActiveMission.donation?.donor?.name ||
-                          'Agrawal Restaurant'}
+                          'Food Donor'}
                       </Text>
                       <Text style={styles.missionToText} numberOfLines={1}>
                         to{' '}
                         {currentActiveMission.request?.recipient?.organizationName ||
                           currentActiveMission.request?.recipient?.name ||
-                          'Helping Hands NGO'}
+                          'Recipient NGO'}
                       </Text>
-                      <Text style={styles.missionTimeText}>Today, 12:30 PM</Text>
+                      <Text style={styles.missionTimeText}>
+                        {currentActiveMission.acceptedAt
+                          ? `Accepted ${new Date(currentActiveMission.acceptedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                          : 'Active Mission'}
+                      </Text>
                     </View>
                   </View>
 

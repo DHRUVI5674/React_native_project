@@ -8,6 +8,7 @@ const createNotification = async ({
   type = 'SYSTEM',
   relatedDonation = null,
   relatedRequest = null,
+  relatedTask = null,
 }) => {
   try {
     if (!recipient) return null;
@@ -19,6 +20,7 @@ const createNotification = async ({
       type,
       relatedDonation,
       relatedRequest,
+      relatedTask,
     });
   } catch (error) {
     console.error(`[NotificationHelper] Failed to create notification: ${error.message}`);
